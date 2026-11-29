@@ -1,0 +1,1 @@
+This is the first-use key web deployed at the existing Netlify site. Runtime credentials remain in Netlify environment variables. New keys use expiresAt=0 and a signed durationSeconds until first activation; existing active keys retain their expiry. Do not place credentials or signing keys here.

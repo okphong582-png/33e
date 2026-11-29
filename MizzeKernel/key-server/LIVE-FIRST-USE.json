@@ -1,0 +1,10 @@
+{
+  "backendConfigured": true,
+  "newKeyPending": true,
+  "fakeTokenRejected": true,
+  "firstUseHasFullDay": true,
+  "signatureVerified": true,
+  "repeatDoesNotResetExpiry": true,
+  "passed": true,
+  "temporaryDataCleaned": true
+}

@@ -1,4 +1,4 @@
-# Mizze Kernel MK211
+# Mizze Kernel MK212
 
 - Detects non-approved loaded images and modified key-screen method implementations.
 - Retains signed license, device binding, short server lease and signed integrity checks.
@@ -11,3 +11,5 @@ The workflow verifies and packages an exact native binary compiled and signed lo
 Run `node MizzeKernel/scripts/verify.cjs` then `python MizzeKernel/scripts/package.py`.
 
 The checks run on a host computer. Native iPhone launch, library compatibility and screenshot/recording behavior require device testing. No claim of unbreakable client protection or support for every recorder is made.
+
+The launcher now uses the Mizze website font and black/blue/white styling. Extra greeting, STUDIO label and build footer are removed. Capture privacy keeps menu and ESP visible on the phone.

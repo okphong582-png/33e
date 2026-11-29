@@ -23,7 +23,7 @@ jobs:
         run: python MizzeKernel/scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Mizze-Kernel-MK211-TIPA
+          name: Mizze-Kernel-MK212-TIPA
           path: |
             MizzeKernel/build/*.tipa
             MizzeKernel/build/SHA256.txt

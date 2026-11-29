@@ -31,13 +31,17 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.134.1</string>
 	<key>CFBundleVersion</key>
-	<string>20261129.211</string>
+	<string>20261129.212</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>MinimumOSVersion</key>
 	<string>15.0</string>
 	<key>NSPrincipalClass</key>
 	<string>HUDMainApplication</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Tektur.ttf</string>
+	</array>
 	<key>UIRequiresFullScreen</key>
 	<true/>
 	<key>UISupportedInterfaceOrientations</key>

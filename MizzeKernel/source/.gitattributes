@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+# Signed input verification requires byte-exact checkout on all platforms.
+** -text
