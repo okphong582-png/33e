@@ -25,6 +25,7 @@
 #include <cstdlib>
 #import <objc/runtime.h>
 #include "MizzeImageGuard.h"
+#include "MizzeObjCTrampolinePolicy.h"
 extern "C" const struct mach_header_64 _mh_execute_header;
 
 // Reject foreign images, including runtime dlopen, rather than only checking
@@ -51,10 +52,35 @@ static bool SharedCacheImage(const struct mach_header *header){
  uintptr_t value=(uintptr_t)header,base=(uintptr_t)start;
  return base&&size&&value>=base&&value-base<size;
 }
+// Apple's block IMP support library intentionally lives outside shared cache.
+// Resolve only fixed OS paths, then require the already-loaded runtime symbol
+// to belong to this exact Mach-O header. A matching basename grants nothing.
+static bool SystemObjCTrampolineImage(const struct mach_header *header,const char *path){
+ static const char *const paths[]={"/usr/lib/libobjc-trampolines.dylib",
+  "/System/Cryptexes/OS/usr/lib/libobjc-trampolines.dylib",
+  "/private/preboot/Cryptexes/OS/usr/lib/libobjc-trampolines.dylib"};
+ if(!header||!path)return false;
+ char canonical[PATH_MAX];const bool resolved=realpath(path,canonical)!=nullptr;
+ bool exactAlias=false;for(const char *system:paths)if(!strcmp(path,system))exactAlias=true;
+ if(!resolved&&!exactAlias)return false;
+ for(const char *system:paths){
+  char expected[PATH_MAX];struct stat st{};
+  if(!realpath(system,expected)||stat(expected,&st))continue;
+  if(!MizzeObjCTrampolinePolicy::FileEligible(resolved?canonical:expected,expected,
+      S_ISREG(st.st_mode),st.st_uid==0,(st.st_mode&0022)!=0))continue;
+  void *handle=dlopen(system,RTLD_NOW|RTLD_LOCAL|RTLD_NOLOAD);
+  if(!handle)continue;
+  const void *entry=dlsym(handle,"_objc_blockTrampolineImpl");Dl_info info{};
+  const bool sameImage=entry&&dladdr(entry,&info)&&info.dli_fbase==(const void *)header;
+  dlclose(handle);if(sameImage)return true;
+ }
+ return false;
+}
 static bool PermittedImage(const struct mach_header *header,const char *path){
  if(header==(const struct mach_header *)&_mh_execute_header)return true;
  if(!header||!path)return false;
  if(SharedCacheImage(header))return true;
+ if(SystemObjCTrampolineImage(header,path))return true;
  char canonical[PATH_MAX];if(!realpath(path,canonical))return false;
  pthread_mutex_lock(&imageGuardLock);bool allowed=approvedKernelImage[0]&&!strcmp(canonical,approvedKernelImage);pthread_mutex_unlock(&imageGuardLock);return allowed;
 }
@@ -278,7 +304,7 @@ static NSString *IntegrityMessageBody(){switch((Reason)reason.load()){
  case MemoryUnavailable:return NSSENCRYPT("Không kiểm tra được vùng mã đang chạy.");
  default:return @"";
  }}
-NSString *MizzeIntegrityBuildIdentity(){return @"MK213";}
+NSString *MizzeIntegrityBuildIdentity(){return @"MK214";}
 NSString *MizzeIntegrityMessage(){NSString *text=IntegrityMessageBody();return text.length?[[text stringByAppendingString:@" · "]stringByAppendingString:MizzeIntegrityBuildIdentity()]:text;}
 void MizzeIntegrityStart(BOOL hud){static dispatch_once_t once;dispatch_once(&once,^{hudMode=hud;
  // Start after the first UI turn, as in the working Black launcher.

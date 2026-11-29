@@ -19,11 +19,15 @@ jobs:
           python-version: '3.12'
       - name: Verify signed native input and tamper rejection
         run: node MizzeKernel/scripts/verify.cjs
+      - name: Check system trampoline path policy
+        run: |
+          c++ -std=c++17 MizzeKernel/source/tests/ObjCTrampolinePolicyTests.cpp -o /tmp/mizze-objc-policy
+          /tmp/mizze-objc-policy
       - name: Package TIPA and verify code pages
         run: python MizzeKernel/scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Mizze-Kernel-MK213-TIPA
+          name: Mizze-Kernel-MK214-TIPA
           path: |
             MizzeKernel/build/*.tipa
             MizzeKernel/build/SHA256.txt

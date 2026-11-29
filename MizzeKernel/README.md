@@ -1,4 +1,4 @@
-# Mizze Kernel MK213
+# Mizze Kernel MK214
 
 - Detects non-approved loaded images and modified key-screen method implementations.
 - Retains signed license, device binding, short server lease and signed integrity checks.
@@ -14,6 +14,8 @@ The checks run on a host computer. Native iPhone launch, library compatibility a
 
 The launcher now uses the Mizze website font and black/blue/white styling. Extra greeting, STUDIO label and build footer are removed. Capture privacy keeps menu and ESP visible on the phone.
 
-MK213 removes the Head/Neck aim choices and ignores their saved activation values. It defers library admission out of the dyld loader callback and uses actual shared-cache mapping membership; unsupported images produce an integrity error instead of an unconditional pre-main process exit. Signed key and HUD capability checks remain. This fixes a code path that could cause launch exit; actual device launch has not been verified.
+MK214 removes the Head/Neck aim choices and ignores their saved activation values. It defers library admission out of the dyld loader callback and uses actual shared-cache mapping membership; unsupported images produce an integrity error instead of an unconditional pre-main process exit. Signed key and HUD capability checks remain. This fixes a code path that could cause launch exit; actual device launch has not been verified.
 
 Direct native weapon/fist/outfit/emote skin modifications are not implemented in this release: the available Windows 32-bit skin mechanism is not a verified FFVN iOS 64-bit cosmetic binding. No placeholder skin controls are exposed.
+
+MK214 corrects the false rejection of Apple libobjc-trampolines.dylib, which objc4 deliberately loads outside the shared cache. The exception resolves fixed system/Cryptex paths, checks root ownership and file permissions, and requires the already-loaded Objective-C trampoline symbol to resolve to the scanned Mach-O image. Copies under app Frameworks and other foreign paths remain rejected. Source: https://github.com/apple-oss-distributions/objc4/blob/main/runtime/objc-block-trampolines.mm . Native device launch is still unverified.
