@@ -93,7 +93,9 @@ static UIFont *MizzeWebFont(CGFloat size,UIFontWeight weight){UIFont *font=[UIFo
  CABasicAnimation *drift=[CABasicAnimation animationWithKeyPath:@"startPoint"];drift.fromValue=[NSValue valueWithCGPoint:CGPointMake(0,0)];drift.toValue=[NSValue valueWithCGPoint:CGPointMake(.7,.25)];drift.duration=9;drift.autoreverses=YES;drift.repeatCount=HUGE_VALF;[self.gradient addAnimation:drift forKey:@"studioDrift"];
 }
 -(void)viewDidDisappear:(BOOL)animated{[super viewDidDisappear:animated];[self.gradient removeAnimationForKey:@"studioDrift"];}
+-(void)setLaunchControlsEnabled:(BOOL)enabled{self.start.enabled=enabled;self.gamePicker.enabled=enabled;self.aimPicker.enabled=enabled;}
 -(void)mizzeGameChanged{
+ if(self.checking||self.launching){self.gamePicker.selectedSegmentIndex=MizzeGameProfile::Global()?1:0;return;}
  [self cancelPendingLaunch];self.checking=NO;
  MizzeLicenseSelectGame(self.gamePicker.selectedSegmentIndex==1);
  [self m6bdca1f7bd];
@@ -104,6 +106,7 @@ static UIFont *MizzeWebFont(CGFloat size,UIFontWeight weight){UIFont *font=[UIFo
  self.status.text=@"";
 }
 -(void)mizzeAimChanged{
+ if(self.checking||self.launching){self.aimPicker.selectedSegmentIndex=ESPPrefsBool(NSSENCRYPT("SilentAim"),NO)?1:0;return;}
  [self cancelPendingLaunch];self.checking=NO;
  // Stop the old worker before changing the mode; start requires the normal
  // license check and kernel authorization again.
@@ -134,16 +137,16 @@ static UIFont *MizzeWebFont(CGFloat size,UIFontWeight weight){UIFont *font=[UIFo
   self.aimPicker.selectedSegmentTintColor=[MizzeWebBlue() colorWithAlphaComponent:.25];[self.aimPicker.heightAnchor constraintEqualToConstant:42].active=YES;
   [self.aimPicker addTarget:self action:@selector(mizzeAimChanged) forControlEvents:UIControlEventValueChanged];[self.content addArrangedSubview:self.aimPicker];
  }
- [self.content addArrangedSubview:self.status];self.privacySwitch.on=MizzeStreamerEnabled();
+ [self.content addArrangedSubview:self.status];self.privacySwitch.on=MizzeStreamerEnabled();[self setLaunchControlsEnabled:!self.checking&&!self.launching];
 }
 -(void)m03df5158b8:(UIButton *)eye{BOOL secure=self.key.secureTextEntry;self.key.secureTextEntry=!secure;NSString *text=self.key.text;self.key.text=@"";self.key.text=text;[eye setImage:[UIImage systemImageNamed:secure?NSSENCRYPT("eye.slash"):NSSENCRYPT("eye")] forState:UIControlStateNormal];eye.accessibilityLabel=secure?NSSENCRYPT("Ẩn key"):NSSENCRYPT("Hiện key");}
 -(BOOL)textFieldShouldReturn:(UITextField *)field{if(!self.checking)[self mda19e31d6b];return YES;}
 -(void)textFieldDidBeginEditing:(UITextField *)field{dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.3*NSEC_PER_SEC)),dispatch_get_main_queue(),^{CGRect rect=[field convertRect:field.bounds toView:self.scroll];[self.scroll scrollRectToVisible:CGRectInset(rect,0,-20) animated:YES];});}
 -(void)cancelPendingLaunch {
- ++self.launchGeneration;[self.launchTimer invalidate];self.launchTimer=nil;self.launching=NO;
+ ++self.launchGeneration;[self.launchTimer invalidate];self.launchTimer=nil;self.launching=NO;[self setLaunchControlsEnabled:YES];
 }
 -(void)waitForHUD {
- self.launching=YES;self.start.enabled=NO;self.status.text=NSSENCRYPT("Đang chuẩn bị cửa sổ menu…");
+ self.launching=YES;[self setLaunchControlsEnabled:NO];self.status.text=NSSENCRYPT("Đang chuẩn bị cửa sổ menu…");
  const unsigned long ticket=++self.launchGeneration;
  const double until=NSProcessInfo.processInfo.systemUptime+MizzeStartPolicy::LaunchTimeout;
  __weak __typeof__(self) weakSelf=self;
@@ -151,6 +154,8 @@ static UIFont *MizzeWebFont(CGFloat size,UIFontWeight weight){UIFont *font=[UIFo
  self.launchTimer=[NSTimer timerWithTimeInterval:.15 repeats:YES block:^(NSTimer *timer){
   __strong __typeof__(weakSelf) owner=weakSelf;if(!owner||ticket!=owner.launchGeneration){[timer invalidate];return;}
   if(!MizzeIntegrityPermitted()&&!MizzeIntegrityIsChecking()){[owner cancelPendingLaunch];owner.status.text=MizzeIntegrityMessage();StopHUD();return;}
+  if(HUDStartFailed()){NSString *why=HUDLastStatusMessage();[owner cancelPendingLaunch];owner.status.text=[why stringByAppendingString:@" · MK216"];return;}
+  NSString *stage=HUDLastStatusMessage();if(stage.length)owner.status.text=stage;
   if(readyGate.Sample(IsHUDEnabled(),NSProcessInfo.processInfo.systemUptime)){
    [owner cancelPendingLaunch];owner.start.enabled=YES;
    Class c=NSClassFromString(NSSENCRYPT("LSApplicationWorkspace"));BOOL opened=NO;
@@ -163,7 +168,7 @@ static UIFont *MizzeWebFont(CGFloat size,UIFontWeight weight){UIFont *font=[UIFo
 }
 -(void)m9afdca4343:(BOOL)launch {
  if(self.checking||self.launching)return;
- [self.view endEditing:YES];self.checking=YES;self.start.enabled=NO;
+ [self.view endEditing:YES];self.checking=YES;[self setLaunchControlsEnabled:NO];
  self.status.text=NSSENCRYPT("Đang xác minh…");
  NSString *candidate=[(self.key?self.key.text:MizzeLicenseSavedKey()) copy];
  const unsigned long ticket=++self.launchGeneration;

@@ -6,7 +6,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <notify.h>
 #include <atomic>
-static std::atomic<bool> enabled{false},captureDirty{true};
+static std::atomic<bool> enabled{false},captureDirty{true},windowHosted{false};
 static std::atomic<MizzeCaptureStatus> localStatus{MizzeCaptureStatus::Pending},remoteStatus{MizzeCaptureStatus::Pending};
 static __weak UIWindow *overlay,*appWindow;
 static int token=0,statusToken=0;
@@ -40,9 +40,10 @@ void MizzeStreamerRefresh(){
  if(!window)return;
  MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeMenu,&access);
  BOOL licensed=MizzeAccessValid(access,MizzeMenu,MizzeLeaseNow());
- window.hidden=!MizzeCapturePolicy::LocalVisible(licensed,enabled.load());
+ window.hidden=!(MizzeCapturePolicy::LocalVisible(licensed,enabled.load())&&windowHosted.load());
  window.userInteractionEnabled=!window.hidden;
  // The launcher window is never hidden because it lacks a license.
 }
-void MizzeStreamerAttachWindow(UIWindow *window){Subscribe();overlay=window;captureDirty.store(true);MizzeStreamerRefresh();}
-void MizzeStreamerAttachAppWindow(UIWindow *window){Subscribe();appWindow=window;captureDirty.store(true);MizzeStreamerRefresh();}
+void MizzeStreamerAttachWindow(UIWindow *window){Subscribe();if(overlay!=window){overlay=window;windowHosted.store(false);captureDirty.store(true);}MizzeStreamerRefresh();}
+void MizzeStreamerSetWindowHosted(BOOL value){if(windowHosted.exchange(value)!=value)MizzeStreamerRefresh();}
+void MizzeStreamerAttachAppWindow(UIWindow *window){Subscribe();if(appWindow!=window){appWindow=window;captureDirty.store(true);}MizzeStreamerRefresh();}

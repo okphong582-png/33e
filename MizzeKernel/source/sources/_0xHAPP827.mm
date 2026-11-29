@@ -160,8 +160,10 @@ int main(int argc, char *argv[])
             // ================================================
             // CHẠY HUD PROCESS
             // ================================================
-            if(argc!=3 || strcmp(argv[2],"198") || !MizzeLicenseImportSession(198)) return 77;
+            if(argc!=3 || strcmp(argv[2],"198"))return 77;
             HUDMarkStarting();
+            if(!MizzeLicenseImportSession(198)){RequestExitHUDWithMessage(@"Không nhận được phiên mở menu. Vui lòng xác minh lại key.");return 77;}
+            HUDMarkStage(@"Đang kiểm tra ứng dụng mở nút nổi…");
             // Consume the bounded pipe handoff before the full integrity scan.
             // Imported data grants no access; preflight and online renewal follow.
             if(!MizzeIntegrityPreflight(YES)){RequestExitHUDWithMessage(MizzeIntegrityMessage());return 77;}

@@ -305,7 +305,7 @@ static NSString *IntegrityMessageBody(){switch((Reason)reason.load()){
  case MemoryUnavailable:return NSSENCRYPT("Không kiểm tra được vùng mã đang chạy.");
  default:return @"";
  }}
-NSString *MizzeIntegrityBuildIdentity(){return @"MK215";}
+NSString *MizzeIntegrityBuildIdentity(){return @"MK216";}
 NSString *MizzeIntegrityMessage(){NSString *text=IntegrityMessageBody();return text.length?[[text stringByAppendingString:@" · "]stringByAppendingString:MizzeIntegrityBuildIdentity()]:text;}
 void MizzeIntegrityStart(BOOL hud){static dispatch_once_t once;dispatch_once(&once,^{hudMode=hud;
  // Start after the first UI turn, as in the working Black launcher.

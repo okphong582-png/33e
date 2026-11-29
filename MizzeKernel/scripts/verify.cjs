@@ -4,7 +4,7 @@ const root=path.resolve(__dirname,'..'),app=path.join(root,'native-input/MizzeFF
 const binary=fs.readFileSync(path.join(app,'MizzeFFVN')),envelope=JSON.parse(fs.readFileSync(path.join(app,'MizzeIntegrity.json')));
 const cfg=fs.readFileSync(path.join(root,'source/sources/MizzeIntegrityConfig.h'),'utf8');
 const der=Buffer.from(cfg.match(/MIZZE_INTEGRITY_PUBLIC @"([^"]+)"/)[1],'base64');const publicKey=crypto.createPublicKey({key:der,type:'pkcs1',format:'der'});
-const build='20261129.215';const descriptor=verify(binary,envelope,publicKey,build);const checks=['valid signed input accepted'];
+const build='20261129.216';const descriptor=verify(binary,envelope,publicKey,build);const checks=['valid signed input accepted'];
 const refuse=(name,fn)=>{assert.throws(fn);checks.push(name)};
 const changedText=Buffer.from(binary);changedText[descriptor.regions.find(r=>r.name==='__TEXT/__text').offset+32]^=1;refuse('executable code mutation rejected',()=>verify(changedText,envelope,publicKey,build));
 const dependency=Buffer.from(binary),needle=Buffer.from('/usr/lib/libSystem.B.dylib');const at=dependency.indexOf(needle);assert(at>0);dependency[at+9]^=1;refuse('dependency command mutation rejected',()=>verify(dependency,envelope,publicKey,build));

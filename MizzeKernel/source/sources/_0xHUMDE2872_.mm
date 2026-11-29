@@ -20,6 +20,7 @@
 #import "HUDHelper.h"
 #import "MizzeLicense.h"
 #include "MizzeStartPolicy.h"
+#include "MizzeHUDWindowPolicy.h"
 
 
 #import "UIView+SecureView.h"
@@ -97,6 +98,7 @@ BOOL HUDFloatButtonHandleTouch(CGPoint screenPoint, UITouchPhase phase, NSIntege
     NSTimer *_hostingTimer,*_licenseWatch;
     unsigned int _registeredContext;
     BOOL _hudReady;
+    MizzeHUDWindowPolicy::Host _host;
 }
 
 @property (nonatomic, assign) UIInterfaceOrientation currentOrientation;
@@ -360,6 +362,8 @@ self.window.bounds = targetFrame;
 
 - (void)restoreWindowHosting {
  if(!self.window||_hostingTimer)return;
+ _hudReady=NO;_host.Reset();_registeredContext=0;
+ MizzeStreamerSetWindowHosted(NO);self.window.alpha=0;
  MizzeLicenseBegin();
  if(!_windowHostingController)_windowHostingController=[[objc_getClass("SBSAccessibilityWindowHostingController") alloc]init];
  SEL registration=NSSelectorFromString(@"registerWindowWithContextID:atLevel:");
@@ -368,18 +372,38 @@ self.window.bounds = targetFrame;
  __weak __typeof__(self) weakSelf=self;
  _hostingTimer=[NSTimer timerWithTimeInterval:.15 repeats:YES block:^(NSTimer *timer){
   __strong __typeof__(weakSelf) owner=weakSelf;if(!owner){[timer invalidate];return;}
-  if(NSProcessInfo.processInfo.systemUptime>=until){[timer invalidate];owner->_hostingTimer=nil;RequestExitHUDWithMessage(@"Không chuẩn bị được cửa sổ menu hoặc phiên xác thực. Hãy thử lại.");return;}
-  UIWindow *window=owner.window;if(!owner->_hudReady)window.alpha=0;[window makeKeyAndVisible];[window.rootViewController.view setNeedsLayout];[window.rootViewController.view layoutIfNeeded];[window layoutIfNeeded];[CATransaction flush];
+  if(NSProcessInfo.processInfo.systemUptime>=until){[timer invalidate];owner->_hostingTimer=nil;RequestExitHUDWithMessage(@"Chưa mở được nút nổi. Kiểm tra kết nối và xác minh lại key.");return;}
+  UIWindow *window=owner.window;window.alpha=0;window.userInteractionEnabled=NO;
+  if(window.hidden)[window makeKeyAndVisible];
+  [window.rootViewController.view setNeedsLayout];[window.rootViewController.view layoutIfNeeded];[window layoutIfNeeded];[CATransaction flush];
   unsigned int context=[window _contextId];
-  if(!context||CGRectIsEmpty(window.bounds)||CGRectIsEmpty(window.rootViewController.view.bounds))return;
-  if(owner->_registeredContext!=context){
-   double level=window.windowLevel;NSMethodSignature *signature=[NSMethodSignature signatureWithObjCTypes:"v@:Id"];
-   if(!signature)return;NSInvocation *call=[NSInvocation invocationWithMethodSignature:signature];[call setTarget:owner->_windowHostingController];[call setSelector:registration];[call setArgument:&context atIndex:2];[call setArgument:&level atIndex:3];
-   @try{[call invoke];owner->_registeredContext=context;}@catch(NSException *exception){return;}
+  const double now=NSProcessInfo.processInfo.systemUptime;owner->_host.Observe(context,now);
+  if(!context||CGRectIsEmpty(window.bounds)||CGRectIsEmpty(window.rootViewController.view.bounds)){HUDMarkStage(@"Đang tạo cửa sổ nút nổi…");return;}
+  if(owner->_host.NeedsRegistration()){
+   double level=window.windowLevel;NSMethodSignature *signature=[owner->_windowHostingController methodSignatureForSelector:registration];
+   if(!signature||signature.numberOfArguments!=4){RequestExitHUDWithMessage(@"Không xác định được cách hiển thị nút nổi trên iOS này.");return;}
+   NSInvocation *call=[NSInvocation invocationWithMethodSignature:signature];[call setTarget:owner->_windowHostingController];[call setSelector:registration];
+   const char *contextType=[signature getArgumentTypeAtIndex:2],*levelType=[signature getArgumentTypeAtIndex:3];
+   unsigned long long wideContext=context;float floatLevel=(float)level;
+   if(contextType[0]=='I'||contextType[0]=='i')[call setArgument:&context atIndex:2];
+   else if(contextType[0]=='Q'||contextType[0]=='q')[call setArgument:&wideContext atIndex:2];
+   else{RequestExitHUDWithMessage(@"iOS này chưa hỗ trợ kiểu cửa sổ nút nổi.");return;}
+   if(levelType[0]=='d')[call setArgument:&level atIndex:3];
+   else if(levelType[0]=='f')[call setArgument:&floatLevel atIndex:3];
+   else{RequestExitHUDWithMessage(@"iOS này chưa hỗ trợ mức hiển thị nút nổi.");return;}
+   @try{[call invoke];owner->_host.DidRegister();owner->_registeredContext=context;}@catch(NSException *exception){HUDMarkStage(@"Chưa gắn được cửa sổ nút nổi…");return;}
   }
-  MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeMenu,&access);if(!MizzeAccessValid(access,MizzeMenu,MizzeLeaseNow())){window.hidden=YES;return;}
-  window.alpha=1;MizzeStreamerAttachWindow(window);MizzeStreamerRefresh();
-  if(window.hidden||window.alpha<=0||!owner->_menuView||owner->_menuView.superview==nil)return;
+  MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeMenu,&access);
+  const BOOL licensed=MizzeAccessValid(access,MizzeMenu,MizzeLeaseNow());
+  if(!licensed){if(MizzeLicenseHUDState()==MizzeHUDState::Revoked&&!MizzeLicenseRecovering()){RequestExitHUDWithMessage(MizzeLicenseMessage());return;}HUDMarkStage(MizzeLicenseRecovering()?@"Đang xác minh phiên cho nút nổi…":MizzeLicenseMessage());return;}
+  const BOOL content=owner->_menuView&&owner->_menuView.superview!=nil;
+  if(!owner->_host.Ready(licensed,content,now)){HUDMarkStage(@"Đang ổn định cửa sổ nút nổi…");return;}
+  // Capture flags were applied on attach/mode change, before registration.
+  // Do not attach or rewrite layer masks on this polling path.
+  MizzeStreamerSetWindowHosted(YES);window.alpha=1;MizzeStreamerRefresh();
+  [CATransaction flush];
+  if([window _contextId]!=owner->_registeredContext){MizzeStreamerSetWindowHosted(NO);window.alpha=0;owner->_host.Observe([window _contextId],now);return;}
+  if(window.hidden||window.alpha<=0)return;
   [window.rootViewController.view bringSubviewToFront:owner->_menuView];[owner->_menuView setNeedsLayout];[owner->_menuView layoutIfNeeded];
   owner->_hudReady=YES;HUDMarkReady();[timer invalidate];owner->_hostingTimer=nil;
   if(!owner->_licenseWatch){
@@ -387,13 +411,13 @@ self.window.bounds = targetFrame;
     __strong __typeof__(weakSelf) currentOwner=weakSelf;if(!currentOwner){[watch invalidate];return;}
     MizzeLeaseAccess current{};MizzeLicenseCopyAccess(MizzeMenu,&current);
     if(!MizzeAccessValid(current,MizzeMenu,MizzeLeaseNow())){
-     currentOwner.window.hidden=YES;currentOwner.window.alpha=0;currentOwner->_hudReady=NO;
+     MizzeStreamerSetWindowHosted(NO);currentOwner.window.alpha=0;currentOwner->_hudReady=NO;
      [watch invalidate];currentOwner->_licenseWatch=nil;
      if(MizzeLicenseRecovering()){HUDMarkRecovering();[currentOwner restoreWindowHosting];return;}
      RequestExitHUDWithMessage(MizzeLicenseMessage());return;
     }
     if([currentOwner.window _contextId]!=currentOwner->_registeredContext){currentOwner->_hudReady=NO;HUDMarkRecovering();[currentOwner restoreWindowHosting];return;}
-    MizzeStreamerRefresh();
+    currentOwner.window.alpha=1;MizzeStreamerRefresh();
    }];[[NSRunLoop mainRunLoop]addTimer:owner->_licenseWatch forMode:NSRunLoopCommonModes];
   }
  }];[[NSRunLoop mainRunLoop]addTimer:_hostingTimer forMode:NSRunLoopCommonModes];

@@ -71,12 +71,15 @@ static void WriteStatus(NSString *state, NSString *message, pid_t pid) {
     NSDictionary *value = @{@"state":state, @"message":message ?: @"", @"pid":@(pid)};
     [value writeToFile:StatusPath() atomically:YES];
 }
+BOOL HUDStartFailed(void){if(spawnedHUD>1)ProcessAlive(spawnedHUD);NSString *state=ReadStatus()[@"state"];return [state isEqual:@"failed"]||[state isEqual:@"stopped"];}
 BOOL IsHUDEnabled(void) {
+    if(spawnedHUD>1)ProcessAlive(spawnedHUD);
     NSDictionary *status = ReadStatus();
     pid_t pid = ReadPID();
     return [status[@"state"] isEqual:@"ready"] && [status[@"pid"] intValue] == pid && IsOurHUD(pid);
 }
 NSString *HUDLastStatusMessage(void) {
+    if(spawnedHUD>1)ProcessAlive(spawnedHUD);
     BOOL running = IsOurHUD(ReadPID());
     NSDictionary *status = ReadStatus();
     if (([status[@"state"] isEqual:@"ready"] || [status[@"state"] isEqual:@"starting"]) &&
@@ -183,9 +186,11 @@ void HUDMarkStarting(void) {
     [[NSString stringWithFormat:@"%d", getpid()] writeToFile:ROOT_PATH_NS(PID_PATH) atomically:YES encoding:NSUTF8StringEncoding error:nil];
     WriteStatus(@"starting", @"Đang khởi động menu kernel…", getpid());
 }
+void HUDMarkStage(NSString *message){static NSString *previous=nil;if(windowReady.load()||[previous isEqual:message])return;previous=[message copy];WriteStatus(@"starting",message,getpid());}
 void HUDMarkReady(void) { windowReady.store(true);WriteStatus(@"ready", @"Nút Mizze đang chạy. Chạm để mở menu.", getpid()); }
 void HUDMarkRecovering(void) {windowReady.store(false);WriteStatus(@"starting",@"Đang xác minh lại và khôi phục cửa sổ menu…",getpid());}
 void HUDUpdateKernelStatus(NSString *message) {
+    if(!windowReady.load())return;
     static NSString *previous = nil;
     static CFAbsoluteTime lastWrite = 0;
     @synchronized(NSFileManager.defaultManager) {

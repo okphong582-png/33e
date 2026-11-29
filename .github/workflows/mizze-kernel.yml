@@ -29,11 +29,15 @@ jobs:
           /tmp/mizze-start-policy
           c++ -std=c++17 MizzeKernel/source/tests/LeaseClockRegressionTests.cpp -o /tmp/mizze-lease-regression
           /tmp/mizze-lease-regression
+      - name: Check floating window lifecycle
+        run: |
+          c++ -std=c++17 MizzeKernel/source/tests/FloatingWindowPolicyTests.cpp -o /tmp/mizze-floating-policy
+          /tmp/mizze-floating-policy
       - name: Package TIPA and verify code pages
         run: python MizzeKernel/scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Mizze-Kernel-MK215-TIPA
+          name: Mizze-Kernel-MK216-TIPA
           path: |
             MizzeKernel/build/*.tipa
             MizzeKernel/build/SHA256.txt
