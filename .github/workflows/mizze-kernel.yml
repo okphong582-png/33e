@@ -33,11 +33,15 @@ jobs:
         run: |
           c++ -std=c++17 MizzeKernel/source/tests/FloatingWindowPolicyTests.cpp -o /tmp/mizze-floating-policy
           /tmp/mizze-floating-policy
+      - name: Check declared backend dependency admission
+        run: |
+          c++ -std=c++17 MizzeKernel/source/tests/KernelDependencyTests.cpp -o /tmp/mizze-kernel-dependencies
+          /tmp/mizze-kernel-dependencies
       - name: Package TIPA and verify code pages
         run: python MizzeKernel/scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Mizze-Kernel-MK216-TIPA
+          name: Mizze-Kernel-MK217-TIPA
           path: |
             MizzeKernel/build/*.tipa
             MizzeKernel/build/SHA256.txt

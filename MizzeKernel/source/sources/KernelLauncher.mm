@@ -154,7 +154,7 @@ static UIFont *MizzeWebFont(CGFloat size,UIFontWeight weight){UIFont *font=[UIFo
  self.launchTimer=[NSTimer timerWithTimeInterval:.15 repeats:YES block:^(NSTimer *timer){
   __strong __typeof__(weakSelf) owner=weakSelf;if(!owner||ticket!=owner.launchGeneration){[timer invalidate];return;}
   if(!MizzeIntegrityPermitted()&&!MizzeIntegrityIsChecking()){[owner cancelPendingLaunch];owner.status.text=MizzeIntegrityMessage();StopHUD();return;}
-  if(HUDStartFailed()){NSString *why=HUDLastStatusMessage();[owner cancelPendingLaunch];owner.status.text=[why stringByAppendingString:@" · MK216"];return;}
+  if(HUDStartFailed()){NSString *why=HUDLastStatusMessage();[owner cancelPendingLaunch];owner.status.text=[why containsString:@"MK217"]?why:[why stringByAppendingString:@" · MK217"];return;}
   NSString *stage=HUDLastStatusMessage();if(stage.length)owner.status.text=stage;
   if(readyGate.Sample(IsHUDEnabled(),NSProcessInfo.processInfo.systemUptime)){
    [owner cancelPendingLaunch];owner.start.enabled=YES;

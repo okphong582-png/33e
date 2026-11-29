@@ -4,7 +4,7 @@ root=Path(__file__).resolve().parents[1];app=root/'native-input/MizzeFFVN.app';o
 manifest=json.loads((root/'INPUT-SHA256.json').read_text())
 for name,expected in manifest.items():
  p=root/name;assert p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest()==expected,name
-info=plistlib.loads((app/'Info.plist').read_bytes());assert info['CFBundleVersion']=='20261129.216'
+info=plistlib.loads((app/'Info.plist').read_bytes());assert info['CFBundleVersion']=='20261129.217'
 binary=(app/'MizzeFFVN').read_bytes();cursor=32;sigoff=None
 for _ in range(struct.unpack_from('<I',binary,16)[0]):
  cmd,size=struct.unpack_from('<II',binary,cursor)
@@ -22,7 +22,7 @@ for i in range(count):
  for j in range(pages):assert cd[ho+j*hs:ho+(j+1)*hs]==fn(binary[j*4096:min((j+1)*4096,limit)]).digest()
  assert cd[ho-hs:ho]==fn((app/'Info.plist').read_bytes()).digest();directories+=1
 assert directories>=2
-package=out/'Mizze-Kernel-MK216-Floating-Button.tipa'
+package=out/'Mizze-Kernel-MK217-Choma-Dependency.tipa'
 with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED)as z:
  for p in sorted(app.iterdir()):
   assert p.is_file();z.write(p,'Payload/MizzeFFVN.app/'+p.name)

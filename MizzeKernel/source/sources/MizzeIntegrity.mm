@@ -26,22 +26,61 @@
 #import <objc/runtime.h>
 #include "MizzeImageGuard.h"
 #include "MizzeObjCTrampolinePolicy.h"
+#include "MizzeKernelDependencies.h"
+#include <cerrno>
 extern "C" const struct mach_header_64 _mh_execute_header;
 
 // Reject foreign images, including runtime dlopen, rather than only checking
 // LC_LOAD_DYLIB entries in the file. Callbacks contain no Objective-C/UI work.
 static pthread_mutex_t imageGuardLock=PTHREAD_MUTEX_INITIALIZER;
-static char approvedKernelImage[PATH_MAX]={};
+struct KernelImageFile {std::string canonical;MizzeKernelDependencies::Identity identity;};
+static std::vector<KernelImageFile> approvedKernelFiles;
 static std::atomic<unsigned long> imageRevision{0};
 static char rejectedImage[128]={};
+static bool ReadKernelImage(const char *path,KernelImageFile &record,MizzeKernelDependencies::Commands &commands){
+ char canonical[PATH_MAX];if(!path||!realpath(path,canonical)||strstr(canonical,".app/"))return false;
+ int fd=open(canonical,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);if(fd<0)return false;
+ struct stat st{};bool valid=fstat(fd,&st)==0&&MizzeKernelDependencies::SecureFile(S_ISREG(st.st_mode),st.st_uid,st.st_mode)&&st.st_size>0&&st.st_size<=64*1024*1024;
+ std::vector<unsigned char> bytes;if(valid)bytes.resize((size_t)st.st_size);
+ size_t got=0;while(valid&&got<bytes.size()){
+  ssize_t n=read(fd,bytes.data()+got,bytes.size()-got);if(n<0&&errno==EINTR)continue;
+  if(n<=0){valid=false;break;}got+=(size_t)n;
+ }
+ struct stat after{};if(valid)valid=fstat(fd,&after)==0&&after.st_dev==st.st_dev&&after.st_ino==st.st_ino&&after.st_size==st.st_size;
+ close(fd);if(!valid||!MizzeKernelDependencies::Parse(bytes.data(),bytes.size(),commands))return false;
+ record={canonical,{(uint64_t)st.st_dev,(uint64_t)st.st_ino,(uint64_t)st.st_size}};return true;
+}
+static std::string KernelRelativePath(const std::string &name,const std::string &directory){
+ const std::string prefix="@loader_path";
+ if(name==prefix)return directory;
+ if(name.compare(0,prefix.size()+1,prefix+"/")==0)return directory+name.substr(prefix.size());
+ if(!name.empty()&&name[0]=='/')return name;
+ return {};
+}
 bool MizzeApproveKernelLibrary(const char *path){
- char canonical[PATH_MAX];struct stat st{};
- if(!path||!realpath(path,canonical)||stat(canonical,&st)||!S_ISREG(st.st_mode)||st.st_uid!=0||(st.st_mode&0022))return false;
- const char *name=strrchr(canonical,'/');if(!name)return false;
- if(strcmp(name,"/libjailbreak.dylib")&&strcmp(name,"/libjailbreak.roothide.dylib"))return false;
- // Application Frameworks are never a source for the kernel support library.
- if(strstr(canonical,".app/")||(!strstr(canonical,"/usr/lib/")&&!strstr(canonical,"/basebin/")))return false;
- pthread_mutex_lock(&imageGuardLock);strlcpy(approvedKernelImage,canonical,sizeof(approvedKernelImage));pthread_mutex_unlock(&imageGuardLock);return true;
+ KernelImageFile root;MizzeKernelDependencies::Commands commands;
+ if(!ReadKernelImage(path,root,commands))return false;
+ const size_t slash=root.canonical.find_last_of('/');if(slash==std::string::npos)return false;
+ const std::string name=root.canonical.substr(slash);
+ if(name!="/libjailbreak.dylib"&&name!="/libjailbreak.roothide.dylib")return false;
+ if(root.canonical.find("/usr/lib/")==std::string::npos&&root.canonical.find("/basebin/")==std::string::npos)return false;
+ const std::string directory=root.canonical.substr(0,slash);
+ std::vector<KernelImageFile> approved{root};
+ for(const std::string &dependency:commands.imports){
+  // Dopamine declares ChOma as an actual Mach-O dependency, normally through
+  // @loader_path. Never admit a loaded dylib by its basename alone.
+  if(dependency.size()<15||dependency.substr(dependency.size()-15)!="/libchoma.dylib")continue;
+  std::vector<std::string> candidates;
+  if(dependency=="@rpath/libchoma.dylib"){
+   for(const std::string &rpath:commands.rpaths){auto base=KernelRelativePath(rpath,directory);if(!base.empty())candidates.push_back(base+"/libchoma.dylib");}
+  }else{auto resolved=KernelRelativePath(dependency,directory);if(!resolved.empty())candidates.push_back(resolved);}
+  bool found=false;for(const auto &candidate:candidates){
+   KernelImageFile file;MizzeKernelDependencies::Commands ignored;
+   if(ReadKernelImage(candidate.c_str(),file,ignored)){approved.push_back(file);found=true;break;}
+  }
+  if(!found)return false;
+ }
+ pthread_mutex_lock(&imageGuardLock);approvedKernelFiles=std::move(approved);pthread_mutex_unlock(&imageGuardLock);return true;
 }
 static bool SharedCacheImage(const struct mach_header *header){
  // Check mapped address provenance, not the install-name alias. dyld can
@@ -82,7 +121,12 @@ static bool PermittedImage(const struct mach_header *header,const char *path){
  if(SharedCacheImage(header))return true;
  if(SystemObjCTrampolineImage(header,path))return true;
  char canonical[PATH_MAX];if(!realpath(path,canonical))return false;
- pthread_mutex_lock(&imageGuardLock);bool allowed=approvedKernelImage[0]&&!strcmp(canonical,approvedKernelImage);pthread_mutex_unlock(&imageGuardLock);return allowed;
+ if(strstr(canonical,".app/"))return false;
+ struct stat st{};if(stat(canonical,&st)||!MizzeKernelDependencies::SecureFile(S_ISREG(st.st_mode),st.st_uid,st.st_mode))return false;
+ // File identity permits legitimate rootless path aliases, never a same-name copy.
+ pthread_mutex_lock(&imageGuardLock);bool allowed=false;
+ for(const auto &file:approvedKernelFiles)if(file.identity.Matches(st.st_dev,st.st_ino,st.st_size)){allowed=true;break;}
+ pthread_mutex_unlock(&imageGuardLock);return allowed;
 }
 static void ImageAdded(const struct mach_header *header,intptr_t slide){
  // Loader-lock callback: no dladdr, filesystem, Objective-C, locks or exit.
@@ -305,7 +349,7 @@ static NSString *IntegrityMessageBody(){switch((Reason)reason.load()){
  case MemoryUnavailable:return NSSENCRYPT("Không kiểm tra được vùng mã đang chạy.");
  default:return @"";
  }}
-NSString *MizzeIntegrityBuildIdentity(){return @"MK216";}
+NSString *MizzeIntegrityBuildIdentity(){return @"MK217";}
 NSString *MizzeIntegrityMessage(){NSString *text=IntegrityMessageBody();return text.length?[[text stringByAppendingString:@" · "]stringByAppendingString:MizzeIntegrityBuildIdentity()]:text;}
 void MizzeIntegrityStart(BOOL hud){static dispatch_once_t once;dispatch_once(&once,^{hudMode=hud;
  // Start after the first UI turn, as in the working Black launcher.
