@@ -1,6 +1,8 @@
 #pragma once
 #import <Foundation/Foundation.h>
 BOOL MizzeLicenseAuthorized(void);
+BOOL MizzeLicenseConnectionReady(void);
+BOOL MizzeLicenseRecovering(void);
 NSString *MizzeLicenseMessage(void);
 NSString *MizzeLicenseSavedKey(void);
 void MizzeLicenseCheck(NSString *key, void (^completion)(BOOL, NSString *));

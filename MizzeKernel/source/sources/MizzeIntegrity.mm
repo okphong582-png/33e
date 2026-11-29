@@ -290,6 +290,7 @@ void CheckAsync(){if(!initialScanAllowed.load())return;bool expected=false;if(!r
 BOOL MizzeIntegrityCheck(){return PerformCheck();}
 BOOL MizzeIntegrityPreflight(BOOL hud){hudMode=hud;initialScanAllowed.store(true);preflighting.store(true);BOOL ok=PerformCheck();preflighting.store(false);return ContinueStartup(hud,ok,(Reason)reason.load());}
 BOOL MizzeIntegrityReady(){return ready.load();}
+BOOL MizzeIntegrityIsChecking(){const int r=reason.load();return running.load()&&(r==Pending||r==Valid);}
 void MizzeIntegrityCopyWitness(MizzeIntegrityWitness *out){if(!out)return;*out={};double now=CACurrentMediaTime();if(now>=nextCheck.load())CheckAsync();std::lock_guard<std::mutex> lock(witnessGuard);if(MizzeWitnessValid(witness,now))*out=witness;}
 BOOL MizzeIntegrityPermitted(){MizzeIntegrityWitness value{};MizzeIntegrityCopyWitness(&value);return MizzeWitnessValid(value,CACurrentMediaTime());}
 static NSString *IntegrityMessageBody(){switch((Reason)reason.load()){
@@ -304,7 +305,7 @@ static NSString *IntegrityMessageBody(){switch((Reason)reason.load()){
  case MemoryUnavailable:return NSSENCRYPT("Không kiểm tra được vùng mã đang chạy.");
  default:return @"";
  }}
-NSString *MizzeIntegrityBuildIdentity(){return @"MK214";}
+NSString *MizzeIntegrityBuildIdentity(){return @"MK215";}
 NSString *MizzeIntegrityMessage(){NSString *text=IntegrityMessageBody();return text.length?[[text stringByAppendingString:@" · "]stringByAppendingString:MizzeIntegrityBuildIdentity()]:text;}
 void MizzeIntegrityStart(BOOL hud){static dispatch_once_t once;dispatch_once(&once,^{hudMode=hud;
  // Start after the first UI turn, as in the working Black launcher.

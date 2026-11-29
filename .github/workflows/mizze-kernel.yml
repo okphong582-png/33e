@@ -23,11 +23,17 @@ jobs:
         run: |
           c++ -std=c++17 MizzeKernel/source/tests/ObjCTrampolinePolicyTests.cpp -o /tmp/mizze-objc-policy
           /tmp/mizze-objc-policy
+      - name: Check launch and lease lifetime behavior
+        run: |
+          c++ -std=c++17 MizzeKernel/source/tests/OneTapStartPolicyTests.cpp -o /tmp/mizze-start-policy
+          /tmp/mizze-start-policy
+          c++ -std=c++17 MizzeKernel/source/tests/LeaseClockRegressionTests.cpp -o /tmp/mizze-lease-regression
+          /tmp/mizze-lease-regression
       - name: Package TIPA and verify code pages
         run: python MizzeKernel/scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Mizze-Kernel-MK214-TIPA
+          name: Mizze-Kernel-MK215-TIPA
           path: |
             MizzeKernel/build/*.tipa
             MizzeKernel/build/SHA256.txt

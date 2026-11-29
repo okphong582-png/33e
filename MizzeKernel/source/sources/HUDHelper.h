@@ -9,6 +9,7 @@ void StopHUDWithMessage(NSString *message);
 NSString *HUDLastStatusMessage(void);
 void HUDMarkStarting(void);
 void HUDMarkReady(void);
+void HUDMarkRecovering(void);
 void HUDUpdateKernelStatus(NSString *message);
 void HUDRecordAimStatus(NSString *message, BOOL activated);
 void HUDRecordFrame(double milliseconds, int players, NSString *aimState);

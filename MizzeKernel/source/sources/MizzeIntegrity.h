@@ -4,6 +4,7 @@
 BOOL MizzeIntegrityPreflight(BOOL hud);
 BOOL MizzeIntegrityCheck(void);
 BOOL MizzeIntegrityPermitted(void);
+BOOL MizzeIntegrityIsChecking(void);
 NSString *MizzeIntegrityMessage(void);
 
 void MizzeIntegrityStart(BOOL hud);

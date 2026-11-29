@@ -19,6 +19,7 @@
 #import "../esp/Core/pid.h"
 #import "HUDHelper.h"
 #import "MizzeLicense.h"
+#include "MizzeStartPolicy.h"
 
 
 #import "UIView+SecureView.h"
@@ -333,6 +334,7 @@ self.window.bounds = targetFrame;
     self.window.backgroundColor = [UIColor clearColor];
     self.window.windowLevel = 10000010.0;
     self.window.hidden = YES;
+    self.window.alpha = 0;
     [self.window makeKeyAndVisible];
     MizzeStreamerAttachWindow(self.window);
     menuView.hidden = NO;
@@ -362,7 +364,7 @@ self.window.bounds = targetFrame;
  if(!_windowHostingController)_windowHostingController=[[objc_getClass("SBSAccessibilityWindowHostingController") alloc]init];
  SEL registration=NSSelectorFromString(@"registerWindowWithContextID:atLevel:");
  if(![_windowHostingController respondsToSelector:registration]){RequestExitHUDWithMessage(@"iOS này không hỗ trợ hiển thị cửa sổ menu.");return;}
- const double until=NSProcessInfo.processInfo.systemUptime+18;
+ const double until=NSProcessInfo.processInfo.systemUptime+MizzeStartPolicy::HostingTimeout;
  __weak __typeof__(self) weakSelf=self;
  _hostingTimer=[NSTimer timerWithTimeInterval:.15 repeats:YES block:^(NSTimer *timer){
   __strong __typeof__(weakSelf) owner=weakSelf;if(!owner){[timer invalidate];return;}
@@ -384,8 +386,13 @@ self.window.bounds = targetFrame;
    owner->_licenseWatch=[NSTimer timerWithTimeInterval:.25 repeats:YES block:^(NSTimer *watch){
     __strong __typeof__(weakSelf) currentOwner=weakSelf;if(!currentOwner){[watch invalidate];return;}
     MizzeLeaseAccess current{};MizzeLicenseCopyAccess(MizzeMenu,&current);
-    if(!MizzeAccessValid(current,MizzeMenu,MizzeLeaseNow())){currentOwner.window.hidden=YES;[watch invalidate];currentOwner->_licenseWatch=nil;RequestExitHUDWithMessage(MizzeLicenseMessage());return;}
-    if([currentOwner.window _contextId]!=currentOwner->_registeredContext){currentOwner->_hudReady=NO;[currentOwner restoreWindowHosting];return;}
+    if(!MizzeAccessValid(current,MizzeMenu,MizzeLeaseNow())){
+     currentOwner.window.hidden=YES;currentOwner.window.alpha=0;currentOwner->_hudReady=NO;
+     [watch invalidate];currentOwner->_licenseWatch=nil;
+     if(MizzeLicenseRecovering()){HUDMarkRecovering();[currentOwner restoreWindowHosting];return;}
+     RequestExitHUDWithMessage(MizzeLicenseMessage());return;
+    }
+    if([currentOwner.window _contextId]!=currentOwner->_registeredContext){currentOwner->_hudReady=NO;HUDMarkRecovering();[currentOwner restoreWindowHosting];return;}
     MizzeStreamerRefresh();
    }];[[NSRunLoop mainRunLoop]addTimer:owner->_licenseWatch forMode:NSRunLoopCommonModes];
   }

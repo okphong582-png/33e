@@ -7,6 +7,7 @@
 #import "HUDHelper.h"
 #import "MizzeLicense.h"
 #include "MizzeLeaseAccess.h"
+#include "MizzeStartPolicy.h"
 #import "MizzeLogo.h"
 #import "../esp/drawing_view/ESPPrefs.h"
 #include "../esp/Core/MizzeGameProfile.h"
@@ -144,12 +145,13 @@ static UIFont *MizzeWebFont(CGFloat size,UIFontWeight weight){UIFont *font=[UIFo
 -(void)waitForHUD {
  self.launching=YES;self.start.enabled=NO;self.status.text=NSSENCRYPT("Đang chuẩn bị cửa sổ menu…");
  const unsigned long ticket=++self.launchGeneration;
- const double until=NSProcessInfo.processInfo.systemUptime+20;
+ const double until=NSProcessInfo.processInfo.systemUptime+MizzeStartPolicy::LaunchTimeout;
  __weak __typeof__(self) weakSelf=self;
+ __block MizzeStartPolicy::ReadyGate readyGate;
  self.launchTimer=[NSTimer timerWithTimeInterval:.15 repeats:YES block:^(NSTimer *timer){
   __strong __typeof__(weakSelf) owner=weakSelf;if(!owner||ticket!=owner.launchGeneration){[timer invalidate];return;}
-  if(!MizzeIntegrityPermitted()){[owner cancelPendingLaunch];owner.status.text=MizzeIntegrityMessage();StopHUD();return;}
-  if(IsHUDEnabled()){
+  if(!MizzeIntegrityPermitted()&&!MizzeIntegrityIsChecking()){[owner cancelPendingLaunch];owner.status.text=MizzeIntegrityMessage();StopHUD();return;}
+  if(readyGate.Sample(IsHUDEnabled(),NSProcessInfo.processInfo.systemUptime)){
    [owner cancelPendingLaunch];owner.start.enabled=YES;
    Class c=NSClassFromString(NSSENCRYPT("LSApplicationWorkspace"));BOOL opened=NO;
    if([c respondsToSelector:@selector(defaultWorkspace)]){id workspace=[c defaultWorkspace];if([workspace respondsToSelector:@selector(openApplicationWithBundleID:)])opened=[workspace openApplicationWithBundleID:[NSString stringWithUTF8String:MizzeGameProfile::Bundle()]];}
@@ -160,23 +162,46 @@ static UIFont *MizzeWebFont(CGFloat size,UIFontWeight weight){UIFont *font=[UIFo
  [[NSRunLoop mainRunLoop]addTimer:self.launchTimer forMode:NSRunLoopCommonModes];
 }
 -(void)m9afdca4343:(BOOL)launch {
- if(!MizzeIntegrityPermitted()){self.status.text=MizzeIntegrityMessage();return;}
- if(self.checking||self.launching)return;[self.view endEditing:YES];self.checking=YES;self.start.enabled=NO;self.status.text=NSSENCRYPT("Đang xác minh…");
- const unsigned long ticket=self.launchGeneration;
- NSString *candidate=self.key?self.key.text:MizzeLicenseSavedKey();MizzeLicenseCheck(candidate,^(BOOL ok,NSString *text){
-  if(ticket!=self.launchGeneration)return;self.checking=NO;self.start.enabled=YES;
-  MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeMenu|MizzeKernel,&access);BOOL authorized=ok&&MizzeAccessValid(access,MizzeMenu|MizzeKernel,MizzeLeaseNow());
-  [self m6bdca1f7bd];if(!authorized){self.status.text=ok?MizzeLicenseMessage():text;return;}if(!launch)return;
-  NSError *error=nil;if(!IsHUDEnabled()&&!StartHUD(&error)){self.status.text=error.localizedDescription;return;}
-  [self waitForHUD];
- });
+ if(self.checking||self.launching)return;
+ [self.view endEditing:YES];self.checking=YES;self.start.enabled=NO;
+ self.status.text=NSSENCRYPT("Đang xác minh…");
+ NSString *candidate=[(self.key?self.key.text:MizzeLicenseSavedKey()) copy];
+ const unsigned long ticket=++self.launchGeneration;
+ const double until=NSProcessInfo.processInfo.systemUptime+MizzeStartPolicy::LaunchTimeout;
+ __weak __typeof__(self) weakSelf=self;
+ __block BOOL verifying=NO;__block double retryAt=0;
+ self.launchTimer=[NSTimer timerWithTimeInterval:.15 repeats:YES block:^(NSTimer *timer){
+  __strong __typeof__(weakSelf) owner=weakSelf;
+  if(!owner||ticket!=owner.launchGeneration){[timer invalidate];return;}
+  if(NSProcessInfo.processInfo.systemUptime>=until){[owner cancelPendingLaunch];owner.checking=NO;owner.start.enabled=YES;owner.status.text=NSSENCRYPT("Chưa kết nối được dịch vụ xác minh. Kiểm tra mạng rồi thử lại.");return;}
+  if(verifying||NSProcessInfo.processInfo.systemUptime<retryAt)return;
+  if(!MizzeIntegrityPermitted()){
+   if(MizzeIntegrityReady()&&!MizzeIntegrityIsChecking()){[owner cancelPendingLaunch];owner.checking=NO;owner.start.enabled=YES;owner.status.text=MizzeIntegrityMessage();}
+   return;
+  }
+  if(!MizzeLicenseConnectionReady()){owner.status.text=NSSENCRYPT("Đang chờ kết nối xác minh…");return;}
+  verifying=YES;
+  MizzeLicenseCheck(candidate,^(BOOL ok,NSString *text){
+   __strong __typeof__(weakSelf) current=weakSelf;if(!current||ticket!=current.launchGeneration)return;
+   verifying=NO;
+   MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeMenu|MizzeKernel,&access);
+   BOOL authorized=ok&&MizzeAccessValid(access,MizzeMenu|MizzeKernel,MizzeLeaseNow());
+   if(!authorized&&MizzeLicenseRecovering()&&NSProcessInfo.processInfo.systemUptime<until){retryAt=NSProcessInfo.processInfo.systemUptime+1;current.status.text=NSSENCRYPT("Kết nối chậm, đang xác minh lại…");return;}
+   [current.launchTimer invalidate];current.launchTimer=nil;current.checking=NO;current.start.enabled=YES;
+   [current m6bdca1f7bd];if(!authorized){current.status.text=ok?MizzeLicenseMessage():text;return;}
+   if(!launch)return;
+   NSError *error=nil;if(!IsHUDEnabled()&&!StartHUD(&error)){current.status.text=error.localizedDescription;return;}
+   [current waitForHUD];
+  });
+ }];[[NSRunLoop mainRunLoop]addTimer:self.launchTimer forMode:NSRunLoopCommonModes];
 }
 -(void)med30282435{MizzeStreamerSetEnabled(self.privacySwitch.on);self.status.text=MizzeStreamerEnabled()?NSSENCRYPT("Streamer Mode đã bật. Menu vẫn hiện trên máy."):NSSENCRYPT("Đã tắt Streamer Mode.");}
 -(void)mc2c9d8d420{[self m9afdca4343:YES];}
--(void)mda19e31d6b{[self m9afdca4343:NO];}
+-(void)mda19e31d6b{[self m9afdca4343:YES];}
 -(void)m891dd21a6d{[self cancelPendingLaunch];self.checking=NO;StopHUD();self.status.text=NSSENCRYPT("Đã dừng menu.");}
 -(void)m2d92b747e7{[self cancelPendingLaunch];StopHUD();MizzeLicenseForget();self.checking=NO;[self m6bdca1f7bd];}
 -(void)ma07114aabf {
+ if(self.checking||self.launching)return;
  if(!MizzeIntegrityPermitted()){if(self.displayedDashboard)[self m6bdca1f7bd];self.integrityNotice=YES;self.status.text=MizzeIntegrityMessage();self.start.enabled=NO;return;}
  if(self.integrityNotice){self.status.text=@"";self.integrityNotice=NO;}
  self.privacySwitch.on=MizzeStreamerEnabled();if(MizzeStreamerEnabled()&&MizzeStreamerCaptureStatus()==MizzeCaptureStatus::Unavailable)self.privacyDetail.text=NSSENCRYPT("iOS này chưa hỗ trợ ẩn bản quay.");else self.privacyDetail.text=NSSENCRYPT("Menu vẫn hiện trên máy.");

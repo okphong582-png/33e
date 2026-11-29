@@ -17,6 +17,7 @@
 #import <fcntl.h>
 #import <mach/mach.h>
 #include "../esp/Core/MizzeGameProfile.h"
+#include <atomic>
 #include <vector>
 #include <string>
 
@@ -26,6 +27,7 @@ extern "C" int posix_spawnattr_set_persona_uid_np(const posix_spawnattr_t *, uid
 extern "C" int posix_spawnattr_set_persona_gid_np(const posix_spawnattr_t *, uid_t);
 
 static pid_t spawnedHUD = 0;
+static std::atomic<bool> windowReady{false};
 static void WriteStatus(NSString *state, NSString *message, pid_t pid);
 static NSString *StatusPath(void) { return [ROOT_PATH_NS(PID_PATH) stringByAppendingString:@".state.plist"]; }
 static NSString *HealthPath(void) { return [ROOT_PATH_NS(PID_PATH) stringByAppendingString:@".health.plist"]; }
@@ -176,11 +178,13 @@ static void HUDUncaughtException(NSException *exception) {
     WriteStatus(@"failed", [NSString stringWithFormat:@"Menu gặp lỗi %@. Gửi tên lỗi này để kiểm tra.", exception.name], 0);
 }
 void HUDMarkStarting(void) {
+    windowReady.store(false);
     NSSetUncaughtExceptionHandler(HUDUncaughtException);
     [[NSString stringWithFormat:@"%d", getpid()] writeToFile:ROOT_PATH_NS(PID_PATH) atomically:YES encoding:NSUTF8StringEncoding error:nil];
     WriteStatus(@"starting", @"Đang khởi động menu kernel…", getpid());
 }
-void HUDMarkReady(void) { WriteStatus(@"ready", @"Nút Mizze đang chạy. Chạm để mở menu.", getpid()); }
+void HUDMarkReady(void) { windowReady.store(true);WriteStatus(@"ready", @"Nút Mizze đang chạy. Chạm để mở menu.", getpid()); }
+void HUDMarkRecovering(void) {windowReady.store(false);WriteStatus(@"starting",@"Đang xác minh lại và khôi phục cửa sổ menu…",getpid());}
 void HUDUpdateKernelStatus(NSString *message) {
     static NSString *previous = nil;
     static CFAbsoluteTime lastWrite = 0;
@@ -189,7 +193,7 @@ void HUDUpdateKernelStatus(NSString *message) {
         if ([previous isEqualToString:message] || now - lastWrite < 1) return;
         previous = [message copy];
         lastWrite = now;
-        WriteStatus(@"ready", message, getpid());
+        WriteStatus(windowReady.load()?@"ready":@"starting", message, getpid());
     }
 }
 void HUDRecordAimStatus(NSString *message, BOOL activated) {

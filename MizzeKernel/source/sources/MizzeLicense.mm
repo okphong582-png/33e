@@ -9,6 +9,7 @@
 #include <mutex>
 #include <cstring>
 #include "MizzeDirectLeasePolicy.h"
+#include "MizzeStartPolicy.h"
 #include "MizzeCredentialStorage.h"
 #import <Security/Security.h>
 #import <CommonCrypto/CommonDigest.h>
@@ -22,7 +23,8 @@
 // No Cloud Functions, local server, V5 fallback or client signing secret.
 static std::atomic<double> deadline{0};
 static std::atomic<bool> online{false};
-static BOOL busy=NO,isHUD=NO;
+static BOOL busy=NO,isHUD=NO,recoveryAllowed=NO,lastRequestRetryable=NO;
+static double nextRefreshAt=0;
 static BOOL credentialsLoaded=NO;
 static unsigned long generation=0;
 static NSString *message=NSSENCRYPT("Nhập key để tiếp tục."),*keyHash,*uid,*refreshToken,*idToken,*sessionID;
@@ -86,7 +88,9 @@ struct IdentityStorage {
  void eraseLegacy(){for(NSString *a in @[NSSENCRYPT("uid"),NSSENCRYPT("refresh")])SecItemDelete((__bridge CFDictionaryRef)Query(a));}
 };
 static BOOL RestoreIdentity(){IdentityStorage storage;credentialsLoaded=MizzeCredentialStorage::RestoreIdentity(storage);return credentialsLoaded;}
-static void Deny(NSString *text){ClearAccess();deadline.store(0);lastVerifiedRecord=lastServerLease=nil;lastRecordNow=lastRecordAt=0;hudState.store(MizzeHUDState::Revoked);message=text?:NSSENCRYPT("Không xác minh được phiên.");}
+static void Deny(NSString *text){recoveryAllowed=NO;ClearAccess();deadline.store(0);lastVerifiedRecord=lastServerLease=nil;lastRecordNow=lastRecordAt=0;hudState.store(MizzeHUDState::Revoked);message=text?:NSSENCRYPT("Không xác minh được phiên.");}
+BOOL MizzeLicenseConnectionReady(){return online.load();}
+BOOL MizzeLicenseRecovering(){return MizzeStartPolicy::RetryWithoutAccess(busy,recoveryAllowed,online.load(),MizzeIntegrityIsChecking());}
 BOOL MizzeLicenseAuthorized(){MizzeLeaseAccess a{};MizzeLicenseCopyAccess(MizzeMenu,&a);return MizzeAccessValid(a,MizzeMenu,MizzeLeaseNow());}
 NSString *MizzeLicenseMessage(){if(!MizzeIntegrityPermitted())return MizzeIntegrityMessage();if(online&&!busy&&deadline.load()>0&&!MizzeLicenseAuthorized())return NSSENCRYPT("Phiên hết hạn. Xác minh lại.");return message;}
 NSString *MizzeLicenseSavedKey(){return isHUD?@"":Load(NSSENCRYPT("key"));}
@@ -103,14 +107,14 @@ static void Request(NSURL *url,NSString *method,NSDictionary *body,unsigned long
  NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url];request.HTTPMethod=method;[request setValue:NSSENCRYPT("application/json") forHTTPHeaderField:NSSENCRYPT("Content-Type")];[request setValue:NSSENCRYPT("no-cache, no-store") forHTTPHeaderField:NSSENCRYPT("Cache-Control")];if(body)request.HTTPBody=[NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
  NSURLSession *transport=[url.host isEqual:NSSENCRYPT("sage-starship-0509b7.netlify.app")]?ActivationSession():Session();
  task=[transport dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
-  NSDictionary *json=nil;double serverNow=0;NSString *failure=nil;
+  NSDictionary *json=nil;double serverNow=0;NSString *failure=nil;BOOL retryable=error!=nil;
   if(error)failure=NSSENCRYPT("Không kết nối được Firebase.");
   else if(![response isKindOfClass:NSHTTPURLResponse.class]||![response.URL.scheme isEqual:NSSENCRYPT("https")]||![response.URL.host isEqual:url.host]||data.length>32768)failure=NSSENCRYPT("Phản hồi không hợp lệ.");
-  else{NSHTTPURLResponse *http=(NSHTTPURLResponse *)response;id value=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];if([value isKindOfClass:NSDictionary.class])json=value;
+  else{NSHTTPURLResponse *http=(NSHTTPURLResponse *)response;retryable=http.statusCode==429||http.statusCode>=500;id value=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];if([value isKindOfClass:NSDictionary.class])json=value;
    if(http.statusCode!=200||!json)failure=(http.statusCode==401||http.statusCode==403)?NSSENCRYPT("Key sai, hết hạn, bị thu hồi hoặc đã gắn máy khác."):NSSENCRYPT("Không xác minh được phiên.");
    NSDateFormatter *f=[NSDateFormatter new];f.locale=[[NSLocale alloc]initWithLocaleIdentifier:NSSENCRYPT("en_US_POSIX")];f.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];f.dateFormat=NSSENCRYPT("EEE, dd MMM yyyy HH:mm:ss zzz");serverNow=[[f dateFromString:[http valueForHTTPHeaderField:NSSENCRYPT("Date")]]timeIntervalSince1970]*1000;
   }
-  dispatch_async(dispatch_get_main_queue(),^{if(g!=generation)return;done(failure?nil:json,serverNow,failure);});
+  dispatch_async(dispatch_get_main_queue(),^{if(g!=generation)return;lastRequestRetryable=retryable;done(failure?nil:json,serverNow,failure);});
  }];[task resume];
 }
 static BOOL Identity(NSString *token,NSString *identity){
@@ -169,11 +173,11 @@ static BOOL InstallAccess(NSDictionary *record,NSDictionary *lease,double record
 static NSString *SessionPath(){return [NSString stringWithFormat:NSSENCRYPT("tipaDirectV6/sessions/%@/%@/%@"),keyHash,uid,isHUD?NSSENCRYPT("hud"):NSSENCRYPT("launcher")];}
 static NSDictionary *SessionBody(NSString *nonce,BOOL closed){return @{NSSENCRYPT("version"):@6,NSSENCRYPT("keyHash"):keyHash,NSSENCRYPT("uid"):uid,NSSENCRYPT("sessionId"):sessionID,NSSENCRYPT("nonce"):nonce,NSSENCRYPT("issuedAt"):@{NSSENCRYPT(".sv"):NSSENCRYPT("timestamp")},NSSENCRYPT("closed"):@(closed)};}
 static void Refresh(void(^completion)(BOOL,NSString *)){
- if(!MizzeIntegrityPermitted()){Deny(MizzeIntegrityMessage());if(completion)completion(NO,message);return;}
+ if(!MizzeIntegrityPermitted()){const BOOL retry=MizzeIntegrityIsChecking();Deny(MizzeIntegrityMessage());recoveryAllowed=retry;if(completion)completion(NO,message);return;}
  if(busy){if(completion){if(!pending)pending=completion;else completion(NO,NSSENCRYPT("Đang xác minh…"));}return;}
  if(!online||!keyHash.length||!sessionID.length){Deny(NSSENCRYPT("Chưa có kết nối xác thực."));if(completion)completion(NO,message);return;}
- busy=YES;pending=completion;unsigned long g=generation;double started=MizzeLeaseNow();NSString *expectedHash=keyHash,*expectedSession=sessionID;
- void(^finish)(BOOL,NSString *)=^(BOOL ok,NSString *text){if(g!=generation)return;busy=NO;void(^callback)(BOOL,NSString *)=pending;pending=nil;if(ok&&!MizzeIntegrityPermitted()){ok=NO;text=MizzeIntegrityMessage();}if(!ok)Deny(text);if(callback)callback(ok,message);};
+ busy=YES;lastRequestRetryable=NO;pending=completion;unsigned long g=generation;double started=MizzeLeaseNow();NSString *expectedHash=keyHash,*expectedSession=sessionID;
+ void(^finish)(BOOL,NSString *)=^(BOOL ok,NSString *text){if(g!=generation)return;busy=NO;void(^callback)(BOOL,NSString *)=pending;pending=nil;if(ok&&!MizzeIntegrityPermitted()){ok=NO;text=MizzeIntegrityMessage();}if(!ok){const BOOL retry=lastRequestRetryable||MizzeIntegrityIsChecking();Deny(text);recoveryAllowed=retry;nextRefreshAt=MizzeLeaseNow()+(retry?1:5);}else{recoveryAllowed=NO;nextRefreshAt=MizzeLeaseNow()+MAX(1.0,MIN(5.0,(deadline.load()-MizzeLeaseNow())*.4));}if(callback)callback(ok,message);};
  EnsureIdentity(g,^(BOOL ok,NSString *error){if(!ok){finish(NO,error);return;}
   ReadLicenseForSession(expectedHash,g,^(NSDictionary *record,double recordNow,NSString *failure,double recordStarted){
    if(!VerifyRecord(record,expectedHash,recordNow)){finish(NO,failure?:NSSENCRYPT("Key sai, hết hạn hoặc đã thu hồi."));return;}
@@ -182,19 +186,19 @@ static void Refresh(void(^completion)(BOOL,NSString *)){
     NSString *nonce=Random();if(!nonce){finish(NO,NSSENCRYPT("Không tạo được phiên."));return;}
     NSString *path=SessionPath();NSDictionary *body=SessionBody(nonce,NO);
     Request(DatabaseURL(path,YES),NSSENCRYPT("PUT"),body,g,^(NSDictionary *written,double ignored,NSString *writeError){if(!written){finish(NO,writeError);return;}
-     Request(DatabaseURL(path,YES),NSSENCRYPT("GET"),nil,g,^(NSDictionary *lease,double now,NSString *readError){
+     const double leaseReadStarted=MizzeLeaseNow();Request(DatabaseURL(path,YES),NSSENCRYPT("GET"),nil,g,^(NSDictionary *lease,double now,NSString *readError){
       if(!lease||now<=0||!Number(lease[NSSENCRYPT("version")])||[lease[NSSENCRYPT("version")]intValue]!=6||![lease[NSSENCRYPT("keyHash")]isEqual:expectedHash]||![lease[NSSENCRYPT("uid")]isEqual:uid]||![lease[NSSENCRYPT("sessionId")]isEqual:expectedSession]||![lease[NSSENCRYPT("nonce")]isEqual:nonce]||!IsBoolean(lease[NSSENCRYPT("closed")],NO)||!Number(lease[NSSENCRYPT("issuedAt")])) {finish(NO,readError?:NSSENCRYPT("Phản hồi không khớp phiên."));return;}
-      double issued=[lease[NSSENCRYPT("issuedAt")]doubleValue];double current=MizzeLeaseNow();double remaining=MizzeDirectLeasePolicy::Remaining(now,issued,[record[NSSENCRYPT("expiresAt")]doubleValue],recordNow,current-recordStarted);
-      if(remaining<=0||!online){finish(NO,NSSENCRYPT("Phiên hết hạn. Thử lại."));return;}
-      if(!InstallAccess(record,lease,recordNow,current,remaining)){finish(NO,NSSENCRYPT("Dữ liệu phiên không hợp lệ."));return;}message=@"";finish(YES,nil);
+      double issued=[lease[NSSENCRYPT("issuedAt")]doubleValue];double current=MizzeLeaseNow();double remaining=MizzeDirectLeasePolicy::Remaining(now,issued,[record[NSSENCRYPT("expiresAt")]doubleValue],recordNow,current-recordStarted,current-leaseReadStarted);
+      if(remaining<=0||!online){lastRequestRetryable=online.load();finish(NO,NSSENCRYPT("Phiên hết hạn. Thử lại."));return;}
+      if(!InstallAccess(record,lease,recordNow,current,remaining)){lastRequestRetryable=MizzeIntegrityIsChecking();finish(NO,NSSENCRYPT("Dữ liệu phiên không hợp lệ."));return;}message=@"";finish(YES,nil);
      });
     });
    };
    Request(DatabaseURL(binding,YES),NSSENCRYPT("GET"),nil,g,^(NSDictionary *bound,double date,NSString *bindingError){
     if(bound){if(![bound[NSSENCRYPT("uid")]isEqual:uid]||![bound[NSSENCRYPT("version")]isEqual:@6]){finish(NO,NSSENCRYPT("Key đã gắn thiết bị khác."));return;}
      if(isHUD&&importedParent){NSDictionary *expected=importedParent;NSString *parentPath=[NSString stringWithFormat:NSSENCRYPT("tipaDirectV6/sessions/%@/%@/launcher"),expectedHash,uid];
-      Request(DatabaseURL(parentPath,YES),NSSENCRYPT("GET"),nil,g,^(NSDictionary *parent,double parentNow,NSString *parentError){
-       if(!parent||![parent[NSSENCRYPT("version")]isEqual:@6]||![parent[NSSENCRYPT("keyHash")]isEqual:expectedHash]||![parent[NSSENCRYPT("uid")]isEqual:uid]||![parent[NSSENCRYPT("sessionId")]isEqual:expected[NSSENCRYPT("parentSessionId")]]||![parent[NSSENCRYPT("nonce")]isEqual:expected[NSSENCRYPT("parentNonce")]]||!IsBoolean(parent[NSSENCRYPT("closed")],NO)||!Number(parent[NSSENCRYPT("issuedAt")])||MizzeDirectLeasePolicy::Remaining(parentNow,[parent[NSSENCRYPT("issuedAt")]doubleValue],[record[NSSENCRYPT("expiresAt")]doubleValue],recordNow,MizzeLeaseNow()-recordStarted)<=0){finish(NO,parentError?:NSSENCRYPT("Phiên mở menu không còn hợp lệ."));return;}
+      const double parentReadStarted=MizzeLeaseNow();Request(DatabaseURL(parentPath,YES),NSSENCRYPT("GET"),nil,g,^(NSDictionary *parent,double parentNow,NSString *parentError){
+       if(!parent||![parent[NSSENCRYPT("version")]isEqual:@6]||![parent[NSSENCRYPT("keyHash")]isEqual:expectedHash]||![parent[NSSENCRYPT("uid")]isEqual:uid]||![parent[NSSENCRYPT("sessionId")]isEqual:expected[NSSENCRYPT("parentSessionId")]]||!Hex64(parent[NSSENCRYPT("nonce")])||!IsBoolean(parent[NSSENCRYPT("closed")],NO)||!Number(parent[NSSENCRYPT("issuedAt")])||MizzeDirectLeasePolicy::Remaining(parentNow,[parent[NSSENCRYPT("issuedAt")]doubleValue],[record[NSSENCRYPT("expiresAt")]doubleValue],recordNow,MizzeLeaseNow()-recordStarted,MizzeLeaseNow()-parentReadStarted)<=0){finish(NO,parentError?:NSSENCRYPT("Phiên mở menu không còn hợp lệ."));return;}
        importedParent=nil;claimSession();});return;}
      claimSession();return;}
     if(isHUD){finish(NO,bindingError);return;}
@@ -245,8 +249,8 @@ void MizzeLicenseBegin(){static dispatch_once_t once;dispatch_once(&once,^{
   for(NSString *old in @[NSSENCRYPT("com.mizze.ffvn.license"),NSSENCRYPT("com.mizze.ffvn.license.v5")]){for(NSString *account in @[NSSENCRYPT("key"),NSSENCRYPT("device")]){SecItemDelete((__bridge CFDictionaryRef)@{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,(__bridge id)kSecAttrService:old,(__bridge id)kSecAttrAccount:account});}}
  }
  static nw_path_monitor_t monitor=nw_path_monitor_create();nw_path_monitor_set_queue(monitor,dispatch_get_main_queue());nw_path_monitor_set_update_handler(monitor,^(nw_path_t path){online=nw_path_get_status(path)==nw_path_status_satisfied;if(!online){++generation;[task cancel];busy=NO;Deny(NSSENCRYPT("Mất kết nối mạng."));void(^done)(BOOL,NSString *)=pending;pending=nil;if(done)done(NO,message);}else if(keyHash.length&&sessionID.length&&!busy)Refresh(nil);});nw_path_monitor_start(monitor);
- [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *t){if(online&&!busy&&keyHash.length&&sessionID.length)Refresh(nil);}];
- [NSTimer scheduledTimerWithTimeInterval:.25 repeats:YES block:^(NSTimer *t){if(deadline.load()>0&&(!online||MizzeLeaseNow()>=deadline.load()||!MizzeIntegrityPermitted())){++generation;[task cancel];task=nil;busy=NO;Deny(NSSENCRYPT("Phiên đã kết thúc. Xác minh lại."));void(^done)(BOOL,NSString *)=pending;pending=nil;if(done)done(NO,message);}}];
+ [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *t){if(online&&!busy&&keyHash.length&&sessionID.length&&MizzeLeaseNow()>=nextRefreshAt)Refresh(nil);}];
+ [NSTimer scheduledTimerWithTimeInterval:.25 repeats:YES block:^(NSTimer *t){if(deadline.load()>0&&(!online||MizzeLeaseNow()>=deadline.load()||!MizzeIntegrityPermitted())){if(MizzeLicenseRecovering()){ClearAccess();deadline.store(0);recoveryAllowed=YES;message=NSSENCRYPT("Đang xác minh lại phiên…");return;}++generation;[task cancel];task=nil;busy=NO;Deny(NSSENCRYPT("Phiên đã kết thúc. Xác minh lại."));void(^done)(BOOL,NSString *)=pending;pending=nil;if(done)done(NO,message);}}];
  });}
 
 void MizzeLicenseSelectGame(bool global){

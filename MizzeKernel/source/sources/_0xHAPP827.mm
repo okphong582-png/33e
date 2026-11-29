@@ -160,9 +160,11 @@ int main(int argc, char *argv[])
             // ================================================
             // CHẠY HUD PROCESS
             // ================================================
-            if(!MizzeIntegrityPreflight(YES)) return 77;
             if(argc!=3 || strcmp(argv[2],"198") || !MizzeLicenseImportSession(198)) return 77;
             HUDMarkStarting();
+            // Consume the bounded pipe handoff before the full integrity scan.
+            // Imported data grants no access; preflight and online renewal follow.
+            if(!MizzeIntegrityPreflight(YES)){RequestExitHUDWithMessage(MizzeIntegrityMessage());return 77;}
 
             [UIScreen initialize];
             CFRunLoopGetCurrent();
