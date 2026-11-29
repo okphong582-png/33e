@@ -125,15 +125,15 @@ void ESPSyncFromPrefs(void) {
     isHeadRedDot = espEnabled && ESPPrefsBool(KH_NS("HeadRedDot"), NO);
     isBox3D = false;
     isCleanESP = !isBox3D && ESPPrefsBool(@"CleanESP", YES);
-    const auto type = AimModePolicy::ReadType(ESPPrefsFloat(@"AimType", 0));
-    const auto activation = AimModePolicy::ReadActivation(ESPPrefsFloat(@"AimActivation", 0));
+    const auto type = AimModePolicy::Type::Silent; // Head/neck modes removed, including saved preferences.
+    const auto activation = AimModePolicy::Activation::Off;
     if (type != gAimType || activation != gAimActivation) ESPClearAimLock();
     gAimType = type;
     gAimActivation = activation;
     const bool autoFire = legacyModesAvailable && ESPPrefsBool(@"AutoFire", NO);
     if (gAutoFire && !autoFire) AutoFireClear();
     gAutoFire = autoFire;
-    isAimNeck = !gAutoFire && type == AimModePolicy::Type::Neck;
+    isAimNeck = false;
     const bool silentEnabled = gAutoFire || (type == AimModePolicy::Type::Silent && ESPPrefsBool(@"SilentAim", NO));
     if (silentEnabled != isSilentAim) {
         gAimLockTarget = 0;

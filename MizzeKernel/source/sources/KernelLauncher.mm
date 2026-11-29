@@ -108,9 +108,9 @@ static UIFont *MizzeWebFont(CGFloat size,UIFontWeight weight){UIFont *font=[UIFo
  // license check and kernel authorization again.
  StopHUD();
  NSInteger mode=self.aimPicker.selectedSegmentIndex;
- ESPPrefsSetFloat(NSSENCRYPT("AimType"),mode==2?1:mode==3?2:0);
- ESPPrefsSetFloat(NSSENCRYPT("AimActivation"),(mode==1||mode==2)?1:0);
- ESPPrefsSetBool(NSSENCRYPT("SilentAim"),mode==3);
+ ESPPrefsSetFloat(NSSENCRYPT("AimType"),2);
+ ESPPrefsSetFloat(NSSENCRYPT("AimActivation"),0);
+ ESPPrefsSetBool(NSSENCRYPT("SilentAim"),mode==1);
  self.status.text=NSSENCRYPT("Đã đổi chế độ. Nhấn Bắt đầu menu để áp dụng.");
 }
 -(void)m6bdca1f7bd{
@@ -127,9 +127,9 @@ static UIFont *MizzeWebFont(CGFloat size,UIFontWeight weight){UIFont *font=[UIFo
  }else{self.start=[self button:NSSENCRYPT("BẮT ĐẦU") action:@selector(mc2c9d8d420) primary:YES];[self.content addArrangedSubview:self.start];[self.content addArrangedSubview:[self button:NSSENCRYPT("DỪNG MENU") action:@selector(m891dd21a6d) primary:NO]];UIButton *clean=[UIButton buttonWithType:UIButtonTypeSystem];[clean setTitle:NSSENCRYPT("Dọn dữ liệu tạm") forState:UIControlStateNormal];[clean setTitleColor:StudioColor(.48) forState:UIControlStateNormal];clean.titleLabel.font=[UIFont systemFontOfSize:12 weight:UIFontWeightRegular];[clean.heightAnchor constraintEqualToConstant:32].active=YES;[clean addTarget:self action:@selector(meb9121683e) forControlEvents:UIControlEventTouchUpInside];[self.content addArrangedSubview:clean];}
  if(dashboard){
   UILabel *aimTitle=[self label:NSSENCRYPT("CHẾ ĐỘ AIM") size:10 weight:UIFontWeightSemibold];aimTitle.textColor=StudioColor(.5);[self.content addArrangedSubview:aimTitle];
-  self.aimPicker=[[UISegmentedControl alloc]initWithItems:@[NSSENCRYPT("Tắt"),NSSENCRYPT("Đầu"),NSSENCRYPT("Cổ"),NSSENCRYPT("Silent")]];
+  self.aimPicker=[[UISegmentedControl alloc]initWithItems:@[NSSENCRYPT("Tắt"),NSSENCRYPT("Silent")]];
   NSInteger type=(NSInteger)ESPPrefsFloat(NSSENCRYPT("AimType"),2);BOOL active=ESPPrefsFloat(NSSENCRYPT("AimActivation"),0)!=0;
-  self.aimPicker.selectedSegmentIndex=type==2?(ESPPrefsBool(NSSENCRYPT("SilentAim"),NO)?3:0):(active?(type==1?2:1):0);
+  self.aimPicker.selectedSegmentIndex=type==2&&ESPPrefsBool(NSSENCRYPT("SilentAim"),NO)?1:0;
   self.aimPicker.selectedSegmentTintColor=[MizzeWebBlue() colorWithAlphaComponent:.25];[self.aimPicker.heightAnchor constraintEqualToConstant:42].active=YES;
   [self.aimPicker addTarget:self action:@selector(mizzeAimChanged) forControlEvents:UIControlEventValueChanged];[self.content addArrangedSubview:self.aimPicker];
  }

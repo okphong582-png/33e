@@ -31,7 +31,8 @@ extern "C" const struct mach_header_64 _mh_execute_header;
 // LC_LOAD_DYLIB entries in the file. Callbacks contain no Objective-C/UI work.
 static pthread_mutex_t imageGuardLock=PTHREAD_MUTEX_INITIALIZER;
 static char approvedKernelImage[PATH_MAX]={};
-static std::atomic<bool> foreignImage{false};
+static std::atomic<unsigned long> imageRevision{0};
+static char rejectedImage[128]={};
 bool MizzeApproveKernelLibrary(const char *path){
  char canonical[PATH_MAX];struct stat st{};
  if(!path||!realpath(path,canonical)||stat(canonical,&st)||!S_ISREG(st.st_mode)||st.st_uid!=0||(st.st_mode&0022))return false;
@@ -41,21 +42,46 @@ bool MizzeApproveKernelLibrary(const char *path){
  if(strstr(canonical,".app/")||(!strstr(canonical,"/usr/lib/")&&!strstr(canonical,"/basebin/")))return false;
  pthread_mutex_lock(&imageGuardLock);strlcpy(approvedKernelImage,canonical,sizeof(approvedKernelImage));pthread_mutex_unlock(&imageGuardLock);return true;
 }
-static bool PermittedImage(const struct mach_header *header){
+static bool SharedCacheImage(const struct mach_header *header){
+ // Check mapped address provenance, not the install-name alias. dyld can
+ // expose canonical/Cryptex aliases for the same trusted cached image.
+ using RangeFn=const void *(*)(size_t *);
+ static auto range=(RangeFn)dlsym(RTLD_DEFAULT,"_dyld_get_shared_cache_range");
+ size_t size=0;const void *start=range?range(&size):nullptr;
+ uintptr_t value=(uintptr_t)header,base=(uintptr_t)start;
+ return base&&size&&value>=base&&value-base<size;
+}
+static bool PermittedImage(const struct mach_header *header,const char *path){
  if(header==(const struct mach_header *)&_mh_execute_header)return true;
- Dl_info info{};if(!header||!dladdr(header,&info)||info.dli_fbase!=header||!info.dli_fname)return false;
- // Both cache provenance and a cache-owned path are required. A Frameworks
- // image with a system-looking install name is not accepted.
- if((header->flags&0x80000000U)&&_dyld_shared_cache_contains_path(info.dli_fname))return true;
- char canonical[PATH_MAX];if(!realpath(info.dli_fname,canonical))return false;
+ if(!header||!path)return false;
+ if(SharedCacheImage(header))return true;
+ char canonical[PATH_MAX];if(!realpath(path,canonical))return false;
  pthread_mutex_lock(&imageGuardLock);bool allowed=approvedKernelImage[0]&&!strcmp(canonical,approvedKernelImage);pthread_mutex_unlock(&imageGuardLock);return allowed;
 }
 static void ImageAdded(const struct mach_header *header,intptr_t slide){
- if(!PermittedImage(header)){foreignImage.store(true);_exit(173);}
+ // Loader-lock callback: no dladdr, filesystem, Objective-C, locks or exit.
+ imageRevision.fetch_add(1,std::memory_order_relaxed);
 }
 __attribute__((constructor)) static void InstallImageGuard(){
- // dyld calls this for images already present as well as future additions.
  _dyld_register_func_for_add_image(ImageAdded);
+ _dyld_register_func_for_remove_image(ImageAdded);
+}
+static bool LoadedImagesPermitted(){
+ const auto before=imageRevision.load(std::memory_order_relaxed);
+ const uint32_t count=_dyld_image_count();if(!count||count>4096)return false;
+ for(uint32_t i=0;i<count;i++){
+  const struct mach_header *header=_dyld_get_image_header(i);const char *path=_dyld_get_image_name(i);
+  if(!PermittedImage(header,path)){
+   const char *name=path?strrchr(path,'/'):nullptr;name=name?name+1:path?path:"unknown";
+   pthread_mutex_lock(&imageGuardLock);strlcpy(rejectedImage,name,sizeof(rejectedImage));pthread_mutex_unlock(&imageGuardLock);return false;
+  }
+ }
+ if(before!=imageRevision.load(std::memory_order_relaxed))return false;
+ pthread_mutex_lock(&imageGuardLock);rejectedImage[0]=0;pthread_mutex_unlock(&imageGuardLock);return true;
+}
+static NSString *ImageAdmissionMessage(){
+ char name[128];pthread_mutex_lock(&imageGuardLock);strlcpy(name,rejectedImage,sizeof(name));pthread_mutex_unlock(&imageGuardLock);
+ return name[0]?[NSString stringWithFormat:NSSENCRYPT("Thư viện không được hỗ trợ: %s. Cài lại bản gốc hoặc tắt thư viện can thiệp cho app Mizze."),name]:NSSENCRYPT("Không xác minh được thư viện của ứng dụng. Vui lòng mở lại app.");
 }
 static bool OwnImplementation(const char *className,const char *selector){
  Class cls=objc_getClass(className);Method method=cls?class_getInstanceMethod(cls,sel_registerName(selector)):nullptr;
@@ -63,7 +89,7 @@ static bool OwnImplementation(const char *className,const char *selector){
  return dladdr((const void *)method_getImplementation(method),&image)&&image.dli_fbase==(const void *)&_mh_execute_header;
 }
 static bool AuthenticEntryPoints(){
- return !foreignImage.load()&&OwnImplementation("mfb23142867","viewDidLoad")
+ return LoadedImagesPermitted()&&OwnImplementation("mfb23142867","viewDidLoad")
   &&OwnImplementation("mfb23142867","m9afdca4343:")
   &&OwnImplementation("mfb23142867","m6bdca1f7bd")
   &&OwnImplementation("MainApplicationDelegate","application:didFinishLaunchingWithOptions:")
@@ -246,13 +272,13 @@ static NSString *IntegrityMessageBody(){switch((Reason)reason.load()){
  case ManifestInvalid:case SignatureInvalid:return NSSENCRYPT("Tệp bảo vệ không hợp lệ. Vui lòng cài lại.");
  case BuildMismatch:return NSSENCRYPT("Tệp bảo vệ không khớp phiên bản ứng dụng.");
  case ReadFailure:case FileLayout:return NSSENCRYPT("Không đọc được tệp ứng dụng.");
- case DependencyChanged:return NSSENCRYPT("Bản cài đã thay đổi thư viện của ứng dụng.");
+ case DependencyChanged:return ImageAdmissionMessage();
  case SectionChanged:if(phase.load()==31)return [[NSSENCRYPT("Lệnh nạp không khớp (L31/") stringByAppendingString:@(commandDifference.load()).stringValue] stringByAppendingString:NSSENCRYPT(").")];if(phase.load()==32)return NSSENCRYPT("Dữ liệu liên kết không khớp (L32).");return phase.load()==3?NSSENCRYPT("Cấu trúc nạp ứng dụng không khớp (L03)."):NSSENCRYPT("Vùng dữ liệu ứng dụng không khớp (F04).");
  case MemoryChanged:return NSSENCRYPT("Vùng mã đang chạy không khớp (M05).");
  case MemoryUnavailable:return NSSENCRYPT("Không kiểm tra được vùng mã đang chạy.");
  default:return @"";
  }}
-NSString *MizzeIntegrityBuildIdentity(){return @"MK212";}
+NSString *MizzeIntegrityBuildIdentity(){return @"MK213";}
 NSString *MizzeIntegrityMessage(){NSString *text=IntegrityMessageBody();return text.length?[[text stringByAppendingString:@" · "]stringByAppendingString:MizzeIntegrityBuildIdentity()]:text;}
 void MizzeIntegrityStart(BOOL hud){static dispatch_once_t once;dispatch_once(&once,^{hudMode=hud;
  // Start after the first UI turn, as in the working Black launcher.
