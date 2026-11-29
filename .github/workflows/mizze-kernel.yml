@@ -1,0 +1,31 @@
+name: Mizze Kernel TIPA
+on:
+  push:
+    branches: [codex/mizze-kernel-mk211]
+    paths: [MizzeKernel/**, .github/workflows/mizze-kernel.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify signed native input and tamper rejection
+        run: node MizzeKernel/scripts/verify.cjs
+      - name: Package TIPA and verify code pages
+        run: python MizzeKernel/scripts/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mizze-Kernel-MK211-TIPA
+          path: |
+            MizzeKernel/build/*.tipa
+            MizzeKernel/build/SHA256.txt
+            MizzeKernel/build/verification.json
+          if-no-files-found: error

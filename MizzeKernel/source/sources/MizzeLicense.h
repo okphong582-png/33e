@@ -1,0 +1,15 @@
+#pragma once
+#import <Foundation/Foundation.h>
+BOOL MizzeLicenseAuthorized(void);
+NSString *MizzeLicenseMessage(void);
+NSString *MizzeLicenseSavedKey(void);
+void MizzeLicenseCheck(NSString *key, void (^completion)(BOOL, NSString *));
+void MizzeLicenseBegin(void);
+void MizzeLicenseForget(void);
+
+NSData *MizzeLicenseExportSession(void);
+BOOL MizzeLicenseImportSession(int fd);
+
+#ifdef __cplusplus
+void MizzeLicenseSelectGame(bool global);
+#endif

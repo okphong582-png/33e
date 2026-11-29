@@ -1,0 +1,18 @@
+const fs=require('fs'),path=require('path'),crypto=require('crypto'),assert=require('assert/strict');
+const {verify,layout}=require('../verification/manifest.cjs');
+const root=path.resolve(__dirname,'..'),app=path.join(root,'native-input/MizzeFFVN.app');
+const binary=fs.readFileSync(path.join(app,'MizzeFFVN')),envelope=JSON.parse(fs.readFileSync(path.join(app,'MizzeIntegrity.json')));
+const cfg=fs.readFileSync(path.join(root,'source/sources/MizzeIntegrityConfig.h'),'utf8');
+const der=Buffer.from(cfg.match(/MIZZE_INTEGRITY_PUBLIC @"([^"]+)"/)[1],'base64');const publicKey=crypto.createPublicKey({key:der,type:'pkcs1',format:'der'});
+const build='20261129.211';const descriptor=verify(binary,envelope,publicKey,build);const checks=['valid signed input accepted'];
+const refuse=(name,fn)=>{assert.throws(fn);checks.push(name)};
+const changedText=Buffer.from(binary);changedText[descriptor.regions.find(r=>r.name==='__TEXT/__text').offset+32]^=1;refuse('executable code mutation rejected',()=>verify(changedText,envelope,publicKey,build));
+const dependency=Buffer.from(binary),needle=Buffer.from('/usr/lib/libSystem.B.dylib');const at=dependency.indexOf(needle);assert(at>0);dependency[at+9]^=1;refuse('dependency command mutation rejected',()=>verify(dependency,envelope,publicKey,build));
+const forged={...envelope,signature:Buffer.alloc(384).toString('base64')};refuse('forged manifest signature rejected',()=>verify(binary,forged,publicKey,build));
+refuse('different build identity rejected',()=>verify(binary,envelope,publicKey,'wrong-build'));
+const meta=JSON.parse(Buffer.from(envelope.payload,'base64'));meta.build='replacement';const edited={...envelope,payload:Buffer.from(JSON.stringify(meta)).toString('base64')};refuse('manifest edit rejected',()=>verify(binary,edited,publicKey,build));
+assert(!layout(binary).dylibs.some(x=>/Zyrex|@executable_path\/Frameworks/i.test(x)));checks.push('no foreign app Frameworks load command');
+const integrity=fs.readFileSync(path.join(root,'source/sources/MizzeIntegrity.mm'),'utf8');assert(integrity.includes('_dyld_register_func_for_add_image(ImageAdded)')&&integrity.includes('_exit(173)')&&integrity.includes('OwnImplementation("mfb23142867","viewDidLoad")'));checks.push('runtime image callback and key-screen implementation provenance present');
+const license=fs.readFileSync(path.join(root,'source/sources/MizzeLicense.mm'),'utf8');assert(license.includes('SecKeyVerifySignature')&&license.includes('MizzeWitnessValid')&&license.includes('ReadLicenseForSession'));checks.push('signed license and integrity capability checks retained');
+const streamer=fs.readFileSync(path.join(root,'source/sources/MizzeStreamer.mm'),'utf8');assert(!streamer.includes('locallyHidden')&&streamer.includes('LocalVisible(licensed,enabled.load())'));checks.push('capture privacy does not hide licensed local overlay');
+fs.mkdirSync(path.join(root,'build'),{recursive:true});fs.writeFileSync(path.join(root,'build/verification.json'),JSON.stringify({build,checks,nativeIOSRuntimeTested:false,captureOnIPhoneTested:false},null,2));console.log('PASS: '+checks.length+' integrity, licensing and capture checks. Device execution is not tested.');

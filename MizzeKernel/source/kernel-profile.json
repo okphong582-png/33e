@@ -1,0 +1,30 @@
+{
+  "referenceTipaSha256": "70953e69eb98c334e8e3429f5004efa564a4f7a4433c03cfd5ea66c6fe84caf2",
+  "game": "com.garena.ffvn",
+  "gameExecutable": "FreeFireVN",
+  "gameVersion": "1.134.1",
+  "gameBuild": "2019121262",
+  "unityUuid": "e50b0e3a-d931-385b-9e4c-9ffde6d1b923",
+  "backend": "libjailbreak",
+  "initialization": "jbdInitPPLRW",
+  "processLookup": [
+    "proc_find",
+    "proc_task"
+  ],
+  "kernelLookup": [
+    "kread_ptr",
+    "kread64"
+  ],
+  "taskMapOffset": 40,
+  "mapPmapOffset": 64,
+  "pmapTtepOffset": 8,
+  "gameRead": "vreadbuf(ttep, address, buffer, length)",
+  "gameWrite": "vwritebuf(ttep, address, buffer, length)",
+  "moduleDiscovery": "Walk vm_map entries and match the supplied VN UnityFramework UUID",
+  "portingStatus": "Primary game reads/writes remain kernel based. Silent installer requests a separately owned Mach task port to map signed callback code and perform guarded installation; the provider may deny that request. Other remote-code modes are not enabled.",
+  "deviceVerified": false,
+  "kernelStructureOffsets": "Use jbinfo_get_serialized from initialized Dopamine when available. The recovered hi.tipa offsets are the legacy fallback.",
+  "libraryDiscovery": "Same candidate roots recovered from hi.tipa: app .jbroot, .jbroot-* in Bundle/Application and Shared/AppGroup, fixed rootless paths, bundled resource.",
+  "tableVerification": "Accept physical TTEP and kernel virtual TTE roots supported by Dopamine; test pmap tte and ttep against the full Unity header and load commands before writes.",
+  "tableAlignment": "uint64 entry alignment (8 bytes), matching vtophys table indexing. Full Unity header comparison is still required before writes."
+}
