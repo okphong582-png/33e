@@ -305,7 +305,10 @@ static NSDictionary<NSString *, NSString *> *MoniteBuiltinStrings_viVN(void) {
             @(OBF_C("MATCH")): @(OBF_C("TRẬN")),
             @(OBF_C("MISC")): @(OBF_C("KHÁC")),
             @(OBF_C("SETTINGS")): @(OBF_C("CÀI ĐẶT")),
+            @(OBF_C("STREAMER MODE")): @(OBF_C("STREAMER MODE")),
+            @(OBF_C("ESP")): @(OBF_C("ESP")),
             @(OBF_C("VISUALS")): @(OBF_C("HIỂN THỊ")),
+            @(OBF_C("Mizze Blue")): @(OBF_C("Xanh Mizze")),
             @(OBF_C("WEAPON")): @(OBF_C("VŨ KHÍ")),
 
             // Conta (plano + expiração)

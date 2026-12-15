@@ -119,20 +119,7 @@ static inline BOOL MoniteIsDarkEnvironment(UIView *view) {
     UIColor *targetOffColor = offColor ?: self.offColor;
     UIColor *toColor = on ? targetOnColor : targetOffColor;
     CGFloat toAlpha = on ? 1.0 : 0.0;
-    BOOL isPremiumToggle =
-        (self.toggleKey == MiscToggleKeyAimKillEnable ||
-         self.toggleKey == MiscToggleKeyTeleport ||
-         self.toggleKey == MiscToggleKeyFastMedikit ||
-         self.toggleKey == MiscToggleKeyFastRunWithWeapon ||
-         self.toggleKey == MiscToggleKeyFastReload ||
-         self.toggleKey == MiscToggleKeyFly ||
-         self.toggleKey == MiscToggleKeyDash ||
-         self.toggleKey == MiscToggleKeyGhost ||
-         self.toggleKey == MiscToggleKeyFastParachute ||
-         self.toggleKey == MiscToggleKeyBackJump || // já é PRO visualmente
-         self.toggleKey == MiscToggleKeyEnemyVisibilityOverride || // NOVO: Reveal Hidden Enemies (PRO)
-         self.toggleKey == VisualsToggleKeyESPSkeleton ||
-         self.toggleKey == SettingsToggleKeyReportGuard);
+    BOOL isPremiumToggle = (self.toggleKey == VisualsToggleKeyESPSkeleton);
     bool isProPlan = (g_plan == "pro");
     animated = animated && self.animationsEnabled;
     // Row “pai” para aplicar sombra / shimmer / scale
@@ -507,51 +494,15 @@ static void MoniteAddNewBadgeToRow(UIView *row, NSString *text) {
     ctrl.label.lineBreakMode = NSLineBreakByTruncatingTail;
     [bg addSubview:ctrl];
     bool isPro = (g_plan == "pro");
-    bool isPremiumToggle =
-        (toggleKey == MiscToggleKeyAimKillEnable ||
-         toggleKey == MiscToggleKeyTeleport ||
-         toggleKey == MiscToggleKeyFastMedikit ||
-         toggleKey == MiscToggleKeyFastRunWithWeapon ||
-         toggleKey == MiscToggleKeyFastReload ||
-         toggleKey == MiscToggleKeyFly ||
-         toggleKey == MiscToggleKeyDash ||
-         toggleKey == MiscToggleKeyGhost ||
-         toggleKey == MiscToggleKeyFastParachute ||
-         toggleKey == MiscToggleKeyBackJump || // manter Back Jump como PRO
-         toggleKey == MiscToggleKeyEnemyVisibilityOverride || // NOVO: Reveal Hidden Enemies (PRO)
-         toggleKey == VisualsToggleKeyESPSkeleton ||
-         toggleKey == SettingsToggleKeyReportGuard);
+    bool isPremiumToggle = (toggleKey == VisualsToggleKeyESPSkeleton);
     if (isPremiumToggle) {
-        UIColor *goldOn = MonitePremiumGoldColor();
-        ctrl.onColor = goldOn;
+        UIColor *accentOn = [self accentColor];
+        ctrl.onColor = accentOn;
         ctrl.offColor = defaultOff;
         ctrl.square.layer.borderWidth = 0.0;
         ctrl.square.layer.borderColor = nil;
-        ctrl.square.backgroundColor = on ? goldOn : defaultOff;
+        ctrl.square.backgroundColor = on ? accentOn : defaultOff;
         ctrl.check.tintColor = UIColor.whiteColor;
-        // Removido efeito “glass” nos checkboxes do plano Pro
-    }
-    // Alerta especial no AimKill
-    if (toggleKey == MiscToggleKeyAimKillEnable && ctrl.label) {
-        UIView *ctrlBG = ctrl.subviews.firstObject;
-        if (!ctrlBG) ctrlBG = ctrl;
-        CGFloat warningSize = 18.0;
-        CGFloat paddingX = 18.0;
-        CGFloat spacing = 6.0;
-        UIImage *warningImg = [UIImage systemImageNamed:@"exclamationmark.triangle.fill"];
-        UIImageView *warningIV = [[UIImageView alloc] initWithFrame:CGRectMake(paddingX,
-                                                                               (rowH - warningSize) / 2.0,
-                                                                               warningSize,
-                                                                               warningSize)];
-        warningIV.image = [warningImg imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-        warningIV.contentMode = UIViewContentModeScaleAspectFit;
-        warningIV.tintColor = [UIColor colorWithRed:1.0 green:0.55 blue:0.10 alpha:1.0];
-        [ctrlBG addSubview:warningIV];
-        CGRect lf = ctrl.label.frame;
-        CGFloat shift = warningSize + spacing;
-        lf.origin.x += shift;
-        lf.size.width = MAX(0.0, lf.size.width - shift);
-        ctrl.label.frame = lf;
     }
     [ctrl setOn:on
         animated:NO
@@ -560,18 +511,6 @@ static void MoniteAddNewBadgeToRow(UIView *row, NSString *text) {
     [ctrl addTarget:self
              action:@selector(_checkboxValueChanged:)
    forControlEvents:UIControlEventValueChanged];
-    if (toggleKey == MiscToggleKeyFastParachute) {
-        MoniteAddNewBadgeToRow(row, ML("New"));
-    }
-    if (toggleKey == SettingsToggleKeyReportGuard) {
-        MoniteAddNewBadgeToRow(row, ML("New"));
-    }
-    if (toggleKey == MiscToggleKeyBackJump) {
-        MoniteAddNewBadgeToRow(row, ML("New"));
-    }
-    if (toggleKey == MiscToggleKeyEnemyVisibilityOverride) {
-        MoniteAddNewBadgeToRow(row, ML("New"));
-    }
     return row;
 }
 @end

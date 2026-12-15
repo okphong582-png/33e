@@ -43,61 +43,21 @@ static inline UIImage *_ObfuscatedSystemImage(NSString *name) {
 - (void)_requestCloseFromServer { TryRequestMenuClose(); }
 
 - (UIImage *)_tabIcon:(MenuTab)tab {
-    static NSString *kScope = nil, *kEye = nil, *kShipping = nil, *kGear = nil, *kPerson = nil, *kFlame = nil, *kCourt = nil, *kHammer = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        kScope    = OBFNS("scope");
-        kEye      = OBFNS("eye");
-        kShipping = OBFNS("shippingbox");
-        kGear     = OBFNS("gearshape");
-        kPerson   = OBFNS("person");
-        kFlame    = OBFNS("flame");
-        kCourt    = OBFNS("sportscourt");
-    });
     switch (tab) {
-        case MenuTabAimbot:   return IconAimbotB64()   ?: _ObfuscatedSystemImage(kScope);
-        case MenuTabVisuals:  return IconEyeB64()      ?: _ObfuscatedSystemImage(kEye);
-        case MenuTabWeapon:   return IconWeaponB64()   ?: _ObfuscatedSystemImage(kFlame);
-        case MenuTabMatch:    return IconMatchB64()    ?: _ObfuscatedSystemImage(kCourt);
-        case MenuTabMisc:     return IconMiscB64()     ?: _ObfuscatedSystemImage(kShipping);
-        case MenuTabSettings: return IconSettingsB64() ?: _ObfuscatedSystemImage(kGear);
-        case MenuTabAccount:  return IconAccountB64()  ?: _ObfuscatedSystemImage(kPerson);
+        case MenuTabAimbot:   return IconAimbotB64() ?: _ObfuscatedSystemImage(OBFNS("scope"));
+        case MenuTabVisuals:  return IconEyeB64()    ?: _ObfuscatedSystemImage(OBFNS("eye.fill"));
+        case MenuTabSettings: return _ObfuscatedSystemImage(OBFNS("video.slash.fill")) ?: IconSettingsB64();
     }
     return nil;
 }
 
 - (NSString *)_tabTitle:(MenuTab)tab {
-    static NSString *kAimbotKey   = nil;
-    static NSString *kVisualsKey  = nil;
-    static NSString *kWeaponKey   = nil;
-    static NSString *kMatchKey    = nil;
-    static NSString *kMiscKey     = nil;
-    static NSString *kSettingsKey = nil;
-    static NSString *kAccountKey  = nil;
-    static NSString *kEmptyKey    = nil;
-
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        kAimbotKey   = OBFNS("AIMBOT");
-        kVisualsKey  = OBFNS("VISUALS");
-        kWeaponKey   = OBFNS("WEAPON");
-        kMatchKey    = OBFNS("MATCH");
-        kMiscKey     = OBFNS("MISC");
-        kSettingsKey = OBFNS("SETTINGS");
-        kAccountKey  = OBFNS("ACCOUNT");
-        kEmptyKey    = OBFNS("");
-    });
-
     switch (tab) {
-        case MenuTabAimbot:   return MoniteLocalized(kAimbotKey);
-        case MenuTabVisuals:  return MoniteLocalized(kVisualsKey);
-        case MenuTabWeapon:   return MoniteLocalized(kWeaponKey);
-        case MenuTabMatch:    return MoniteLocalized(kMatchKey);
-        case MenuTabMisc:     return MoniteLocalized(kMiscKey);
-        case MenuTabSettings: return MoniteLocalized(kSettingsKey);
-        case MenuTabAccount:  return MoniteLocalized(kAccountKey);
+        case MenuTabAimbot:   return MoniteLocalized(OBFNS("AIMBOT"));
+        case MenuTabVisuals:  return MoniteLocalized(OBFNS("ESP"));
+        case MenuTabSettings: return MoniteLocalized(OBFNS("STREAMER MODE"));
     }
-    return MoniteLocalized(kEmptyKey);
+    return @"";
 }
 
 #pragma mark - Tema (animação)
@@ -633,7 +593,7 @@ static void _FindScrollViewsInView(UIView *v,
     gHeaderSearchButtonCtl  = nil;
     gHeaderSearchBaseWidth  = 0.0;
 
-    BOOL supportsSearch = !(tab == MenuTabAccount);
+    BOOL supportsSearch = YES;
 
 const CGFloat W      = bounds.size.width;
 
@@ -738,11 +698,32 @@ CGColorRef pillLine = [self dropdownStrokeColor].CGColor;
         gHeaderSearchButtonCtl = btnSearch;
     }
 
-    // Conteúdo da pill da esquerda (ícone + texto com marquee)
-    const CGFloat padX  = 18.0;
-    const CGFloat iconS = 17.0;
+    // Pill trái: badge MIZZE + icon tab + tiêu đề
+    const CGFloat padX  = 10.0;
+    const CGFloat brandH = 22.0;
+    const CGFloat brandW = 54.0;
+    UIView *brandPill = [[UIView alloc] initWithFrame:CGRectMake(PixelAlign(padX),
+                                                                 PixelAlign((blockH - brandH) / 2.0),
+                                                                 brandW,
+                                                                 brandH)];
+    brandPill.backgroundColor = [[self accentColor] colorWithAlphaComponent:0.20];
+    brandPill.layer.cornerRadius = brandH * 0.5;
+    if (@available(iOS 13.0, *)) brandPill.layer.cornerCurve = kCACornerCurveContinuous;
+    brandPill.layer.borderWidth = hair;
+    brandPill.layer.borderColor = [[self accentColor] colorWithAlphaComponent:0.48].CGColor;
+    [left addSubview:brandPill];
+
+    UILabel *brandLbl = [[UILabel alloc] initWithFrame:brandPill.bounds];
+    brandLbl.text = OBFNS("MIZZE");
+    brandLbl.textAlignment = NSTextAlignmentCenter;
+    brandLbl.textColor = [self accentColor];
+    brandLbl.font = InterSemiBoldFont(10.5);
+    [brandPill addSubview:brandLbl];
+
+    const CGFloat iconS = 15.0;
+    CGFloat iconX = CGRectGetMaxX(brandPill.frame) + 8.0;
     UIImage *icon = [[self _tabIcon:tab] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(PixelAlign(padX),
+    UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(PixelAlign(iconX),
                                                                     PixelAlign((blockH - iconS)/2.0),
                                                                     PixelAlign(iconS),
                                                                     PixelAlign(iconS))];
@@ -751,8 +732,8 @@ CGColorRef pillLine = [self dropdownStrokeColor].CGColor;
     iv.tintColor = [self accentColor];
     [left addSubview:iv];
 
-    CGFloat titleContainerX = CGRectGetMaxX(iv.frame) + 8.0;
-    CGFloat titleContainerW = PixelAlign(leftW - titleContainerX - padX);
+    CGFloat titleContainerX = CGRectGetMaxX(iv.frame) + 6.0;
+    CGFloat titleContainerW = PixelAlign(leftW - titleContainerX - 10.0);
 
     UIView *titleContainer = [[UIView alloc] initWithFrame:CGRectMake(PixelAlign(titleContainerX),
                                                                       0,
@@ -769,8 +750,8 @@ CGColorRef pillLine = [self dropdownStrokeColor].CGColor;
     title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     title.text = [self _tabTitle:tab];
     title.textAlignment = NSTextAlignmentLeft;
-    title.textColor = [self accentColor];
-    title.font = InterSemiBoldFont(16.0);
+    title.textColor = [self primaryTextColor];
+    title.font = InterSemiBoldFont(14.0);
     title.lineBreakMode = NSLineBreakByClipping;
     title.adjustsFontSizeToFitWidth = NO;
     [titleContainer addSubview:title];

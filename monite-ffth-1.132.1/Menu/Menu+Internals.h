@@ -8,6 +8,11 @@
 @interface Menu (Internals)
 
 @property (nonatomic, strong) UIView *menuContainer;
+@property (nonatomic, strong) UIView *glassClipView;
+@property (nonatomic, strong) UIVisualEffectView *glassEffectView;
+@property (nonatomic, strong) CAGradientLayer *glassSheenLayer;
+@property (nonatomic, strong) CAGradientLayer *glassRimLayer;
+@property (nonatomic, strong) CAShapeLayer *glassRimMask;
 @property (nonatomic, strong) UIView *contentView;
 @property (nonatomic, strong) UIView *panelBackgroundView;
 @property (nonatomic, strong) UIView *divider;

@@ -2434,14 +2434,6 @@ void runAimbotLoop(CADisplayLink *displayLink) {
     SilentAimRun();
     if (Aimbot) AimbotRun();
     ESPRun();
-    RunTelekill();
-    // aimkill();
-    RunUpPlayer();
-    // rundash();
-
-    BackJump1();
-
-    RunRevealEnemy();
 }
 
 static void _FlushPendingMenuAction(void) {

@@ -296,14 +296,24 @@ static inline void Monite_DrawHoverPill(UIScrollView *scroll,
     UIView *panel = [[UIView alloc] initWithFrame:listBox.bounds];
     panel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     panel.layer.cornerRadius = kCMCorner;
+    if (@available(iOS 13.0, *)) panel.layer.cornerCurve = kCACornerCurveContinuous;
     panel.layer.masksToBounds = YES;
-    panel.backgroundColor = [self dropdownPanelColor];
+    panel.backgroundColor = [self primaryBackgroundColor];
+    UIBlurEffectStyle blurStyle = (self.themeMode == MenuThemeDark)
+        ? UIBlurEffectStyleSystemUltraThinMaterialDark
+        : UIBlurEffectStyleSystemUltraThinMaterialLight;
+    UIVisualEffectView *blurBg = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:blurStyle]];
+    blurBg.frame = panel.bounds;
+    blurBg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    blurBg.userInteractionEnabled = NO;
+    [panel addSubview:blurBg];
     CALayer *inside = [CALayer layer];
     inside.frame = panel.bounds;
     inside.cornerRadius = kCMCorner;
+    if (@available(iOS 13.0, *)) inside.cornerCurve = kCACornerCurveContinuous;
     inside.masksToBounds = YES;
-    inside.borderWidth = 1.5 / UIScreen.mainScreen.scale;
-    inside.borderColor = [self dropdownStrokeColor].CGColor;
+    inside.borderWidth = 1.25 / UIScreen.mainScreen.scale;
+    inside.borderColor = [self panelBorderColor].CGColor;
     [panel.layer addSublayer:inside];
     UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:panel.bounds];
     scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;

@@ -119,6 +119,11 @@ bool showFPSDynamicIsland = false;
 @property (nonatomic, weak)   UIWindow *hostWindow;
 
 @property (nonatomic, strong) UIView *menuContainer;
+@property (nonatomic, strong) UIView *glassClipView;
+@property (nonatomic, strong) UIVisualEffectView *glassEffectView;
+@property (nonatomic, strong) CAGradientLayer *glassSheenLayer;
+@property (nonatomic, strong) CAGradientLayer *glassRimLayer;
+@property (nonatomic, strong) CAShapeLayer *glassRimMask;
 @property (nonatomic, strong) UIView *panelBackgroundView;
 
 @property (nonatomic, strong) UIScrollView *sidebarScroll;
@@ -270,9 +275,9 @@ int _languageIndexBinding;
 - (NSDictionary *)_currentSettingsSnapshot {
 
     int style = 0;
-    if (Aimbot && aimsilent) {
+    if (aimsilentnew || SilentAim) {
         style = 2; // Silent
-    } else if (Aimbot && !aimsilent) {
+    } else if (Aimbot) {
         style = 1; // Vectored
     } else {
         style = 0; // Off
@@ -407,6 +412,9 @@ int _languageIndexBinding;
     self.themeMode    = (MenuTheme)[d[kUD_ThemeMode] integerValue];
 
     self.accentColorIndex = [d[kUD_AccentColorIndex] integerValue];
+    if (self.accentColorIndex < 0 || self.accentColorIndex >= (NSInteger)self.accentColors.count) {
+        self.accentColorIndex = 0;
+    }
     _accentIndexBinding   = (int)self.accentColorIndex;
     self.currentAccentColor = self.accentColors[self.accentColorIndex];
     MoniteSetAccentColor(self.currentAccentColor);
@@ -491,6 +499,9 @@ int _languageIndexBinding;
     }
     [self _applySettingsFromDictionary:snap];
 
+    if (self.accentColorIndex < 0 || self.accentColorIndex >= (NSInteger)self.accentColors.count) {
+        self.accentColorIndex = 0;
+    }
     self.currentAccentColor = self.accentColors[self.accentColorIndex];
     _accentIndexBinding = (int)self.accentColorIndex;
     MoniteSetAccentColor(self.currentAccentColor);
@@ -779,7 +790,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other 
 
 #pragma mark - Layout
 
-static const CGSize kBaseMenuSize = (CGSize){ 440.0, 340.0 };
+static const CGSize kBaseMenuSize = (CGSize){ 452.0, 344.0 };
 
 - (void)_relayoutAndRescaleForBounds:(CGSize)screen safeInsets:(UIEdgeInsets)insets {
     self.frame = CGRectMake(0, 0, screen.width, screen.height);
@@ -826,22 +837,14 @@ static const CGSize kBaseMenuSize = (CGSize){ 440.0, 340.0 };
 #pragma mark - Painel / Sidebar / Conteúdo
 
 - (NSArray<UIImage *> *)_sidebarIcons {
-    UIImage *aim   = IconAimbotB64()   ?: [UIImage systemImageNamed:@"scope"];
-    UIImage *eye   = IconEyeB64()      ?: [UIImage systemImageNamed:@"eye"];
-    UIImage *weap  = IconWeaponB64()   ?: [UIImage systemImageNamed:@"flame"];
-    UIImage *match = IconMatchB64()    ?: [UIImage systemImageNamed:@"sportscourt"];
-    UIImage *misc  = IconMiscB64()     ?: [UIImage systemImageNamed:@"shippingbox"];
-    UIImage *gear  = IconSettingsB64() ?: [UIImage systemImageNamed:@"gearshape"];
-    UIImage *acct  = IconAccountB64()  ?: [UIImage systemImageNamed:@"person"];
+    UIImage *aim    = IconAimbotB64() ?: [UIImage systemImageNamed:@"scope"];
+    UIImage *eye    = IconEyeB64()    ?: [UIImage systemImageNamed:@"eye.fill"];
+    UIImage *stream = [UIImage systemImageNamed:@"video.slash.fill"] ?: IconSettingsB64();
 
     return @[
         MoniteTemplate(aim),
         MoniteTemplate(eye),
-        MoniteTemplate(weap),
-        MoniteTemplate(match),
-        MoniteTemplate(misc),
-        MoniteTemplate(gear),
-        MoniteTemplate(acct),
+        MoniteTemplate(stream),
     ];
 }
 
@@ -854,46 +857,114 @@ static const CGSize kBaseMenuSize = (CGSize){ 440.0, 340.0 };
     panelView.alpha = 0.0;
     panelView.userInteractionEnabled = YES;
     [hostView addSubview:panelView];
-    CGFloat hair = 1.0 / UIScreen.mainScreen.scale;
-    panelView.layer.cornerRadius = 12.0;
-    panelView.layer.masksToBounds = YES;
+
+    CGFloat hair = 1.25 / UIScreen.mainScreen.scale;
+    panelView.layer.cornerRadius = 24.0;
+    panelView.layer.masksToBounds = NO;
     if (@available(iOS 13.0, *)) panelView.layer.cornerCurve = kCACornerCurveContinuous;
     panelView.layer.borderColor = [self panelBorderColor].CGColor;
     panelView.layer.borderWidth = hair;
-    UIView *panelBackground = [[UIView alloc] initWithFrame:panelView.bounds];
+    panelView.layer.shadowColor = [UIColor colorWithRed:0.02 green:0.06 blue:0.14 alpha:1.0].CGColor;
+    panelView.layer.shadowOpacity = 0.44;
+    panelView.layer.shadowRadius = 28.0;
+    panelView.layer.shadowOffset = CGSizeMake(0.0, 12.0);
+
+    UIView *clipView = [[UIView alloc] initWithFrame:panelView.bounds];
+    clipView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    clipView.backgroundColor = UIColor.clearColor;
+    clipView.layer.cornerRadius = 24.0;
+    clipView.layer.masksToBounds = YES;
+    if (@available(iOS 13.0, *)) clipView.layer.cornerCurve = kCACornerCurveContinuous;
+    [panelView addSubview:clipView];
+
+    UIBlurEffectStyle blurStyle = (self.themeMode == MenuThemeDark)
+        ? UIBlurEffectStyleSystemUltraThinMaterialDark
+        : UIBlurEffectStyleSystemUltraThinMaterialLight;
+    UIVisualEffectView *glassView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:blurStyle]];
+    glassView.frame = clipView.bounds;
+    glassView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    glassView.userInteractionEnabled = NO;
+    [clipView addSubview:glassView];
+
+    UIView *panelBackground = [[UIView alloc] initWithFrame:clipView.bounds];
     panelBackground.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    panelBackground.backgroundColor = [[self primaryBackgroundColor] colorWithAlphaComponent:1.0];
-    [panelView addSubview:panelBackground];
+    panelBackground.backgroundColor = [self primaryBackgroundColor];
+    panelBackground.userInteractionEnabled = NO;
+    [clipView addSubview:panelBackground];
+
+    CAGradientLayer *sheen = [CAGradientLayer layer];
+    sheen.frame = clipView.bounds;
+    sheen.colors = @[
+        (id)[UIColor colorWithWhite:1.0 alpha:0.14].CGColor,
+        (id)[UIColor colorWithWhite:1.0 alpha:0.02].CGColor,
+        (id)[[self accentColor] colorWithAlphaComponent:0.09].CGColor
+    ];
+    sheen.locations = @[@0.0, @0.48, @1.0];
+    sheen.startPoint = CGPointMake(0.0, 0.0);
+    sheen.endPoint   = CGPointMake(1.0, 1.0);
+    [clipView.layer addSublayer:sheen];
+
+    CAGradientLayer *rim = [CAGradientLayer layer];
+    rim.frame = clipView.bounds;
+    rim.colors = @[
+        (id)[UIColor colorWithWhite:1.0 alpha:0.45].CGColor,
+        (id)[UIColor colorWithWhite:1.0 alpha:0.08].CGColor,
+        (id)[[self accentColor] colorWithAlphaComponent:0.32].CGColor
+    ];
+    rim.locations = @[@0.0, @0.5, @1.0];
+    rim.startPoint = CGPointMake(0.0, 0.0);
+    rim.endPoint   = CGPointMake(1.0, 1.0);
+    CAShapeLayer *rimMask = [CAShapeLayer layer];
+    rimMask.frame = clipView.bounds;
+    rimMask.fillColor = nil;
+    rimMask.strokeColor = UIColor.whiteColor.CGColor;
+    rimMask.lineWidth = 1.2;
+    rimMask.path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(clipView.bounds, 0.6, 0.6)
+                                               cornerRadius:23.4].CGPath;
+    rim.mask = rimMask;
+    [clipView.layer addSublayer:rim];
+
     SettingsScrollView *sidebarScroll = [[SettingsScrollView alloc] initWithFrame:CGRectZero];
     sidebarScroll.autoresizingMask = UIViewAutoresizingFlexibleHeight;
-    sidebarScroll.backgroundColor = UIColor.clearColor;
+    sidebarScroll.backgroundColor = (self.themeMode == MenuThemeDark)
+        ? [UIColor colorWithWhite:1.0 alpha:0.035]
+        : [UIColor colorWithWhite:1.0 alpha:0.18];
     sidebarScroll.scrollEnabled = YES;
     sidebarScroll.bounces = YES;
     sidebarScroll.userInteractionEnabled = YES;
     sidebarScroll.showsVerticalScrollIndicator = NO;
-    [panelView addSubview:sidebarScroll];
+    [clipView addSubview:sidebarScroll];
+
     UIView *localSidebarView = [[UIView alloc] initWithFrame:CGRectZero];
     [sidebarScroll addSubview:localSidebarView];
+
     UIView *localContentView = [[UIView alloc] initWithFrame:CGRectZero];
     localContentView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     localContentView.backgroundColor = UIColor.clearColor;
     localContentView.userInteractionEnabled = YES;
-    [panelView addSubview:localContentView];
+    [clipView addSubview:localContentView];
+
     UIView *divider = [[UIView alloc] initWithFrame:CGRectZero];
     divider.autoresizingMask = UIViewAutoresizingFlexibleHeight;
     divider.backgroundColor = [self dividerColor];
-    [panelView addSubview:divider];
-    self.menuContainer = panelView;
+    [clipView addSubview:divider];
+
+    self.menuContainer       = panelView;
+    self.glassClipView       = clipView;
+    self.glassEffectView     = glassView;
+    self.glassSheenLayer     = sheen;
+    self.glassRimLayer       = rim;
+    self.glassRimMask        = rimMask;
     self.panelBackgroundView = panelBackground;
-    self.contentView = localContentView;
-    self.sidebarScroll = sidebarScroll;
-    self.sidebarView = localSidebarView;
-    self.divider = divider;
+    self.contentView         = localContentView;
+    self.sidebarScroll       = sidebarScroll;
+    self.sidebarView         = localSidebarView;
+    self.divider             = divider;
     [self _layoutPanelSubviewsForBaseBounds:kBaseMenuSize];
 
-        UIPanGestureRecognizer *panelPan =
+    UIPanGestureRecognizer *panelPan =
         [[UIPanGestureRecognizer alloc] initWithTarget:self
-                                                action:@selector(_handleHeaderPan:)]; 
+                                                action:@selector(_handleHeaderPan:)];
     panelPan.delegate = self;
     [panelView addGestureRecognizer:panelPan];
     self.panelPanGR = panelPan;
@@ -934,7 +1005,7 @@ static const CGSize kBaseMenuSize = (CGSize){ 440.0, 340.0 };
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_handleContentScrollPan:)];
         pan.delegate = self;
         [h addGestureRecognizer:pan];
-        [self.menuContainer addSubview:h];
+        [self.glassClipView addSubview:h];
         self.dragHandle = h;
         if (!self.noAnimations) {
             h.alpha = 0.0;
@@ -997,8 +1068,27 @@ static const CGSize kBaseMenuSize = (CGSize){ 440.0, 340.0 };
     CGColorRef pillLine = [self dropdownStrokeColor].CGColor;
     UIColor   *idleTint = [self idleTintColor];
 
-    CGFloat hair = 1.5 / UIScreen.mainScreen.scale;
+    CGFloat hair = 1.25 / UIScreen.mainScreen.scale;
     CGFloat yCursor = EDGE_PAD;
+
+    // Top Mizze glass monogram pill in sidebar
+    UIView *brandOrb = [[UIView alloc] initWithFrame:CGRectMake(PixelAlign((W - pillW) * 0.5),
+                                                                PixelAlign(yCursor),
+                                                                PixelAlign(pillW),
+                                                                PixelAlign(pillH))];
+    brandOrb.backgroundColor = [[self accentColor] colorWithAlphaComponent:0.18];
+    brandOrb.layer.cornerRadius = pillH * 0.5;
+    if (@available(iOS 13.0, *)) brandOrb.layer.cornerCurve = kCACornerCurveContinuous;
+    brandOrb.layer.borderWidth = hair;
+    brandOrb.layer.borderColor = [[self accentColor] colorWithAlphaComponent:0.48].CGColor;
+    UILabel *brandM = [[UILabel alloc] initWithFrame:brandOrb.bounds];
+    brandM.text = OBFNS("M");
+    brandM.textAlignment = NSTextAlignmentCenter;
+    brandM.font = InterSemiBoldFont(18.0);
+    brandM.textColor = [self accentColor];
+    [brandOrb addSubview:brandM];
+    [self.sidebarView addSubview:brandOrb];
+    yCursor += pillH + 18.0;
 
     for (NSInteger i = 0; i < n; i++) {
         if (i > 0) yCursor += pill_gap;
@@ -1083,13 +1173,12 @@ static const CGSize kBaseMenuSize = (CGSize){ 440.0, 340.0 };
     CGColorRef pillLine = [self dropdownStrokeColor].CGColor;
     UIColor   *idleTint = [self idleTintColor];
     UIColor   *accent   = [self accentColor];
-    CGFloat    hair     = 1.5 / UIScreen.mainScreen.scale;
-
-    bg.backgroundColor = pillFill;
-    bg.layer.borderWidth = hair;
-    bg.layer.borderColor = pillLine;
+    CGFloat    hair     = 1.25 / UIScreen.mainScreen.scale;
 
     if (isSelected) {
+        bg.backgroundColor = [self sidebarPillSelectedColor];
+        bg.layer.borderWidth = hair;
+        bg.layer.borderColor = [accent colorWithAlphaComponent:0.58].CGColor;
         icon.tintColor = accent;
         icon.alpha = 1.0;
         [UIView animateWithDuration:0.18
@@ -1105,8 +1194,11 @@ static const CGSize kBaseMenuSize = (CGSize){ 440.0, 340.0 };
                              }];
                          }];
     } else {
+        bg.backgroundColor = pillFill;
+        bg.layer.borderWidth = hair;
+        bg.layer.borderColor = pillLine;
         icon.tintColor = idleTint;
-        icon.alpha = 0.92;
+        icon.alpha = 0.88;
         icon.transform = CGAffineTransformIdentity;
     }
 }
@@ -1188,66 +1280,6 @@ void _ApplyStreamMaskIfNeeded(void) {
     if (key == SettingsToggleKeyStreamMode) {
         __fn_hideCaptureForView(self.menuContainer, senderOn);
         __fn_hideCaptureForView(ESP_Host,         senderOn);
-    }
-
-    if (key == MiscToggleKeyDash) {
-        ghost = senderOn ? true : false;
-    }
-
-    if (key == MiscToggleKeyAimKillEnable) {
-        UIScrollView *scroll = (UIScrollView *)[self.contentView viewWithTag:kTagMiscScroll];
-        if (![scroll isKindOfClass:UIScrollView.class]) goto haptics;
-
-        UIView *container = [scroll viewWithTag:kTagAimKillContainer];
-        UIView *autoRow   = [container viewWithTag:kTagAimKillAutoRow];
-        if (!container || !autoRow) goto haptics;
-
-        const CGFloat rowH       = CGRectGetHeight(((UIView *)container.subviews.firstObject).frame);
-        const CGFloat gapBetween = kGapRow; 
-        const CGFloat oldH       = CGRectGetHeight(container.frame);
-        const CGFloat oldBottomY = CGRectGetMaxY(container.frame);
-
-        void (^layoutInner)(void) = ^{
-            CGRect arf = autoRow.frame;
-            arf.origin.y = PixelAlign(rowH + (senderOn ? gapBetween : 0.0));
-            autoRow.frame = arf;
-
-            autoRow.alpha = senderOn ? 1.0 : 0.0;
-
-            CGFloat newH = PixelAlign(rowH + (senderOn ? (gapBetween + CGRectGetHeight(autoRow.frame)) : 0.0));
-            CGRect cf = container.frame; cf.size.height = newH; container.frame = cf;
-        };
-
-        CGFloat newHPreview = PixelAlign(rowH + (senderOn ? (gapBetween + CGRectGetHeight(autoRow.frame)) : 0.0));
-        CGFloat delta = newHPreview - oldH;
-
-        if (self.noAnimations) {
-            layoutInner();
-            for (UIView *v in scroll.subviews) {
-                if (v == container) continue;
-                if (CGRectGetMinY(v.frame) >= oldBottomY - 0.5) {
-                    CGRect f = v.frame; f.origin.y = PixelAlign(f.origin.y + delta); v.frame = f;
-                }
-            }
-        } else {
-            [UIView animateWithDuration:0.22
-                                  delay:0
-                                options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionAllowUserInteraction
-                             animations:^{
-                layoutInner();
-                for (UIView *v in scroll.subviews) {
-                    if (v == container) continue;
-                    if (CGRectGetMinY(v.frame) >= oldBottomY - 0.5) {
-                        CGRect f = v.frame; f.origin.y = PixelAlign(f.origin.y + delta); v.frame = f;
-                    }
-                }
-            } completion:nil];
-        }
-
-        CGFloat maxY = 0.0;
-        for (UIView *v in scroll.subviews) maxY = MAX(maxY, CGRectGetMaxY(v.frame));
-        scroll.contentSize = CGSizeMake(scroll.bounds.size.width,
-                                        PixelAlign(MAX(scroll.bounds.size.height + 1.0, maxY + 8.0)));
     }
 
 haptics:
@@ -1668,24 +1700,6 @@ static const CGFloat kSliderRowH   = 36.0;
 
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
     switch (key) {
-        case MiscSliderKeyMedikitRate: {
-            float v = (float)sender.value;
-            if (v < 0.5f) v = 0.5f;
-            if (v > 1.0f) v = 1.0f;
-            medikitRate = v;
-            [ud setFloat:medikitRate forKey:kUD_MedikitRate];
-            [ud synchronize];
-        } break;
-
-        case MiscSliderKeyFastRunSpeed: {
-            float v = (float)sender.value;
-            if (v < 1.0f) v = 1.0f;
-            if (v > 15.0f) v = 15.0f;
-            fastRunSpeed = v;
-            [ud setFloat:fastRunSpeed forKey:kUD_FastRunSpeed];
-            [ud synchronize];
-        } break;
-
         case AimbotSliderKeyFOV: {
             float v = (float)sender.value;
             if (v < 1.0f) v = 1.0f;
@@ -1729,20 +1743,14 @@ static NSArray<NSString *> *ObfuscatedAccentNames(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         names = @[
-            OBFNS("Orange"),
-            OBFNS("Red"),
-            OBFNS("Bright Orange"),
-            OBFNS("Yellow"),
-            OBFNS("Green"),
-            OBFNS("Blue"),
+            OBFNS("Mizze Blue"),
+            OBFNS("Cyan"),
             OBFNS("Indigo"),
+            OBFNS("Mint"),
             OBFNS("Purple"),
             OBFNS("Pink"),
-            OBFNS("Cyan"),
-            OBFNS("Teal"),
-            OBFNS("Mint"),
-            OBFNS("Brown"),
-            OBFNS("Magenta"),
+            OBFNS("Yellow"),
+            OBFNS("Orange"),
             OBFNS("Gray")
         ];
     });
@@ -1769,30 +1777,15 @@ static NSArray<NSString *> *ObfuscatedAccentNames(void) {
     self.currentComboKey   = -1;
 
     NSMutableArray<UIColor *> *colors = [NSMutableArray array];
-    [colors addObject:UIColorFromHex(0xff4900)]; 
-    [colors addObject:[UIColor redColor]];
-    [colors addObject:[UIColor orangeColor]];
-    [colors addObject:[UIColor yellowColor]];
-    [colors addObject:[UIColor greenColor]];
-    [colors addObject:[UIColor blueColor]];
-    [colors addObject:[UIColor systemIndigoColor]];
-    [colors addObject:[UIColor purpleColor]];
-    [colors addObject:[UIColor systemPinkColor]];
-    [colors addObject:[UIColor cyanColor]];
-    [colors addObject:[UIColor systemTealColor]];
-
-    if (@available(iOS 15.0, *)) {
-        [colors addObject:UIColor.systemMintColor];
-    } else {
-        [colors addObject:[UIColor colorWithRed:0.0f
-                                          green:0.78f
-                                           blue:0.78f
-                                          alpha:1.0f]];
-    }
-
-    [colors addObject:[UIColor systemBrownColor]];
-    [colors addObject:[UIColor magentaColor]];
-    [colors addObject:[UIColor systemGrayColor]];
+    [colors addObject:UIColorFromHex(0x38BDF8)]; // Mizze Sky Blue
+    [colors addObject:UIColorFromHex(0x22D3EE)]; // Cyan
+    [colors addObject:UIColorFromHex(0x818CF8)]; // Indigo
+    [colors addObject:UIColorFromHex(0x34D399)]; // Mint / Emerald
+    [colors addObject:UIColorFromHex(0xA78BFA)]; // Purple
+    [colors addObject:UIColorFromHex(0xFB7185)]; // Pink
+    [colors addObject:UIColorFromHex(0xFBBF24)]; // Yellow / Gold
+    [colors addObject:UIColorFromHex(0xFB923C)]; // Orange
+    [colors addObject:UIColorFromHex(0x94A3B8)]; // Gray / Silver
     self.accentColors = colors;
 
 self.accentColorNames = ObfuscatedAccentNames();
