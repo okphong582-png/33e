@@ -1,0 +1,9 @@
+Package: com.monite.ffproduct
+Name: Monite FFProduct
+Version: 1.2.4
+Architecture: iphoneos-arm
+Description: 
+Maintainer: mikeios
+Author: mikeios
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000)

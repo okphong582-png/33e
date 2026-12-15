@@ -1,0 +1,65 @@
+name: Build Monite FFTH 1.132.1 Dylib
+
+on:
+  push:
+    branches:
+      - "build/monite-ffth-1.132.1-*"
+      - "main"
+    paths:
+      - "monite-ffth-1.132.1/**"
+      - ".github/workflows/monite-ffth-1.132.1-dylib.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-monite-dylib:
+    name: Build & Sign Monite.dylib (FFTH 1.132.1 arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Theos & iOS Toolchain
+        uses: Randomblock1/theos-action@v1
+
+      - name: Build Monite.dylib and rootless .deb
+        run: |
+          cd monite-ffth-1.132.1
+          make clean package FINALPACKAGE=1 FOR_RELEASE=1
+          mkdir -p packages
+          if [ ! -f packages/Monite.dylib ]; then
+            find .theos/obj .theos/_ -name "Monite.dylib" -exec cp {} packages/Monite.dylib \; -quit || true
+          fi
+          test -f packages/Monite.dylib
+          if command -v ldid >/dev/null 2>&1; then
+            ldid -S packages/Monite.dylib
+          fi
+          file packages/Monite.dylib || true
+          ls -lh packages/
+
+      - name: Verify arm64 Mach-O dylib & FFTH 1.132.1 offsets
+        run: |
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+          dylib = Path("monite-ffth-1.132.1/packages/Monite.dylib").read_bytes()
+          magic, cputype, cpusub, filetype, ncmds, *_ = struct.unpack_from("<IIIIIIII", dylib, 0)
+          assert magic == 0xFEEDFACF and cputype == 0x0100000C and filetype == 6, (hex(magic), hex(cputype), filetype)
+          cpp = Path("monite-ffth-1.132.1/Cheat/Offsets.cpp").read_text(encoding="utf-8")
+          for k, v in [("CurrentMatch", "0x591B898"), ("MatchPlayers", "0x148"), ("NeckPosition", "0x6B0"), ("SilentAim_VTableMethod", "0x5C59B94")]:
+              assert f"Offsets::{k} = {v};" in cpp, f"Missing {k}={v}"
+          print(f"[OK] Monite.dylib arm64 MH_DYLIB verified ({len(dylib)} bytes)")
+          PY
+
+      - name: Upload Monite.dylib & .deb Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Monite-FFTH-1.132.1-dylib
+          path: |
+            monite-ffth-1.132.1/packages/Monite.dylib
+            monite-ffth-1.132.1/packages/*.deb
+          if-no-files-found: error
