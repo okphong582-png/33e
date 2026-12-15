@@ -249,23 +249,29 @@
         [self _registerToggleKey:VisualsToggleKeyESPName     binding:&ESPName];
         [self _registerToggleKey:VisualsToggleKeyESPEnemies  binding:&ESPEnemies];
 
-        struct ESPToggleEntry {
-            NSString *title;
-            VisualsToggleKey key;
-            bool *ptr;
-        } espRows[] = {
-            { ML("Circle FOV"),      VisualsToggleKeyCircleFOV,   &Fov         },
-            { ML("Lines"),           VisualsToggleKeyESPLine,     &ESPLine     },
-            { ML("Boxes"),           VisualsToggleKeyESPBox,      &ESPBox      },
-            { ML("Skeleton"),        VisualsToggleKeyESPSkeleton, &ESPSkeleton },
-            { ML("Health"),          VisualsToggleKeyESPHealth,   &ESPHealth   },
-            { ML("Names"),           VisualsToggleKeyESPName,     &ESPName     },
-            { ML("Enemies Counter"), VisualsToggleKeyESPEnemies,  &ESPEnemies  },
-        };
-        for (size_t i = 0; i < sizeof(espRows) / sizeof(espRows[0]); ++i) {
-            UIView *row = [self makeCheckboxRowWithTitle:espRows[i].title
-                                               toggleKey:espRows[i].key
-                                               initialOn:(*espRows[i].ptr ? YES : NO)];
+        NSArray *espKeys = @[
+            @(VisualsToggleKeyCircleFOV),
+            @(VisualsToggleKeyESPLine),
+            @(VisualsToggleKeyESPBox),
+            @(VisualsToggleKeyESPSkeleton),
+            @(VisualsToggleKeyESPHealth),
+            @(VisualsToggleKeyESPName),
+            @(VisualsToggleKeyESPEnemies)
+        ];
+        NSArray<NSString *> *espTitles = @[
+            ML("Circle FOV"),
+            ML("Lines"),
+            ML("Boxes"),
+            ML("Skeleton"),
+            ML("Health"),
+            ML("Names"),
+            ML("Enemies Counter")
+        ];
+        bool *espPtrs[] = { &Fov, &ESPLine, &ESPBox, &ESPSkeleton, &ESPHealth, &ESPName, &ESPEnemies };
+        for (NSUInteger i = 0; i < espKeys.count; ++i) {
+            UIView *row = [self makeCheckboxRowWithTitle:espTitles[i]
+                                               toggleKey:[espKeys[i] integerValue]
+                                               initialOn:(*espPtrs[i] ? YES : NO)];
             CGRect f = row.frame;
             f.origin.y = PixelAlign(curY);
             row.frame = f;

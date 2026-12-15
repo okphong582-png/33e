@@ -346,7 +346,7 @@ void MoniteApplyPremiumGlassToView(UIView *view) {
 UIColor *MonitePremiumGoldColor(void) {
     return [UIColor colorWithRed:1.0 green:0.72 blue:0.10 alpha:1.0];
 }
-static void MoniteAddNewBadgeToRow(UIView *row, NSString *text) {
+__attribute__((unused)) static void MoniteAddNewBadgeToRow(UIView *row, NSString *text) {
     if (!row) return;
     if (text.length == 0) text = ML("New");
     // Remove badges antigos
@@ -493,7 +493,6 @@ static void MoniteAddNewBadgeToRow(UIView *row, NSString *text) {
     ctrl.label.minimumScaleFactor = 0.75;
     ctrl.label.lineBreakMode = NSLineBreakByTruncatingTail;
     [bg addSubview:ctrl];
-    bool isPro = (g_plan == "pro");
     bool isPremiumToggle = (toggleKey == VisualsToggleKeyESPSkeleton);
     if (isPremiumToggle) {
         UIColor *accentOn = [self accentColor];

@@ -1282,7 +1282,6 @@ void _ApplyStreamMaskIfNeeded(void) {
         __fn_hideCaptureForView(ESP_Host,         senderOn);
     }
 
-haptics:
     if (@available(iOS 10.0, *)) {
         if (!self.haptics) self.haptics = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
         [self.haptics impactOccurred];

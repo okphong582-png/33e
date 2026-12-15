@@ -1,6 +1,7 @@
 // Menu+Internals.h
 #import "Menu.h"
 #import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 @interface SettingsScrollView : UIScrollView
 @end
