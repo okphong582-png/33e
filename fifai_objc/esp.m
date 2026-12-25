@@ -90,8 +90,6 @@ typedef bool  (*T_raycast3)(Vec3, Vec3, float);
 typedef bool  (*T_raycast4)(Vec3, Vec3, float, int);
 typedef void* (*T_objGetType)(void*);
 typedef void* (*T_findObjects)(void*);
-typedef Quat  (*T_lookRot)(Vec3);
-typedef void  (*T_setAimRot)(void*, Quat, bool);
 typedef int   (*T_getInt)(void*);
 typedef bool  (*T_isBool)(void*);
 typedef bool  (*T_isBoolArg)(void*, bool);
@@ -108,10 +106,6 @@ static T_raycast3 pRaycast3 = NULL;
 static T_raycast4 pRaycast4 = NULL;
 static T_objGetType pObjectGetType = NULL;
 static T_findObjects pFindObjectsOfType = NULL;
-static T_lookRot pLookRotation = NULL;
-static T_setAimRot pSetAimRotation = NULL;
-static T_isBool pIsFiring = NULL;
-static T_isBool pIsSighting = NULL;
 static T_getPos pTransformForward = NULL;
 static void* g_playerTypeObj = NULL;
 static void* g_cachedPlayers[180] = {0};
@@ -205,10 +199,6 @@ static void resolveFns() {
     pRaycast4        = (T_raycast4)(g_base + RVA_Physics_Raycast4);
     pObjectGetType   = (T_objGetType)(g_base + RVA_Object_GetType);
     pFindObjectsOfType = (T_findObjects)(g_base + RVA_UnityObject_FindObjectsOfType);
-    pLookRotation    = (T_lookRot)(g_base + RVA_Quaternion_LookRotation);
-    pSetAimRotation  = (T_setAimRot)(g_base + RVA_Player_SetAimRotation);
-    pIsFiring        = (T_isBool)(g_base + RVA_Player_IsFiring);
-    pIsSighting      = (T_isBool)(g_base + RVA_Player_get_IsSighting);
     pTransformForward = (T_getPos)(g_base + RVA_Transform_get_forward);
     pGetW            = (T_getInt)(g_base + RVA_Camera_get_pixelWidth);
     pGetH            = (T_getInt)(g_base + RVA_Camera_get_pixelHeight);
@@ -392,7 +382,7 @@ static Vec3 GetLiveAimWorld(uintptr_t player, int bodyPart) {
     if (bodyPart == 0) {
         result = headWS; result.y += 0.05f;
     } else if (bodyPart == 1) {
-        result = headWS; result.y -= 0.20f;
+        result = headWS; result.y -= 0.16f;
     } else {
         result = headWS; result.y -= 0.45f;
     }
