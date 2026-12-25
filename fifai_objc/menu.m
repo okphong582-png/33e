@@ -45,15 +45,16 @@ static NSDictionary *g_textAttrs20 = nil;
     float sy = rect.size.height / g_uScreenH;
     if (!isfinite(sx) || !isfinite(sy) || sx <= 0.0f || sy <= 0.0f) return;
 
-    NSDictionary *targets = self.targets;
-    if (!targets || targets.count == 0) return;
-
     if (self.showAimFov && g_fov > 5.0f && g_fov < 1000.0f) {
         CGPoint c = CGPointMake(rect.size.width/2, rect.size.height/2);
         CGContextSetStrokeColorWithColor(ctx, [UIColor whiteColor].CGColor);
         CGContextSetLineWidth(ctx, 0.7);
         CGContextStrokeEllipseInRect(ctx, CGRectMake(c.x - g_fov, c.y - g_fov, g_fov*2, g_fov*2));
     }
+
+    NSDictionary *targets = self.targets;
+    if (!targets || targets.count == 0) return;
+
     if (self.countText.length > 0) {
         CGSize sz = [self.countText sizeWithAttributes:g_textAttrs20];
         [self.countText drawAtPoint:CGPointMake((rect.size.width-sz.width)/2, 40) withAttributes:g_textAttrs20];
@@ -492,13 +493,13 @@ static NSDictionary *g_textAttrs20 = nil;
 }
 
 - (void)tickESP {
-    if (!g_inMatch || !g_localAlive || !g_master || g_recoveryFrames > 0) {
+    if (!g_inMatch || !g_localAlive || (!g_master && !g_silentAim) || g_recoveryFrames > 0) {
         self.espLayer.hidden = YES;
         return;
     }
     self.espLayer.hidden = NO;
     os_unfair_lock_lock(&g_lock);
-    NSDictionary *snap = g_targets ? [g_targets copy] : nil;
+    NSDictionary *snap = g_master && g_targets ? [g_targets copy] : nil;
     os_unfair_lock_unlock(&g_lock);
 
     NSUInteger count = 0;
@@ -506,12 +507,12 @@ static NSDictionary *g_textAttrs20 = nil;
         if (!t.isGhost && t.hasValidPos) count++;
     }
     self.espLayer.targets = snap;
-    self.espLayer.countText = g_count ? [NSString stringWithFormat:@"Người chơi : %lu", (unsigned long)count] : @"";
-    self.espLayer.showLine = g_line;
-    self.espLayer.showBox = g_box;
-    self.espLayer.showName = g_name;
-    self.espLayer.showDist = g_dist;
-    self.espLayer.showHp = g_hp;
+    self.espLayer.countText = (g_master && g_count) ? [NSString stringWithFormat:@"Người chơi : %lu", (unsigned long)count] : @"";
+    self.espLayer.showLine = g_master && g_line;
+    self.espLayer.showBox = g_master && g_box;
+    self.espLayer.showName = g_master && g_name;
+    self.espLayer.showDist = g_master && g_dist;
+    self.espLayer.showHp = g_master && g_hp;
     self.espLayer.showAimFov = g_silentAim;
     [self.espLayer setNeedsDisplay];
 }

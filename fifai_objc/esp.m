@@ -86,6 +86,9 @@ typedef void* (*T_currentMatch)(void);
 typedef void* (*T_getLocalPlayer)(void*);
 typedef Vec3  (*T_w2s)(void*, Vec3);
 typedef bool  (*T_raycast3)(Vec3, Vec3, float);
+typedef bool  (*T_raycast4)(Vec3, Vec3, float, int);
+typedef void* (*T_objGetType)(void*);
+typedef void* (*T_findObjects)(void*);
 typedef int   (*T_getInt)(void*);
 typedef bool  (*T_isBool)(void*);
 typedef bool  (*T_isBoolArg)(void*, bool);
@@ -99,6 +102,10 @@ static T_currentMatch pCurrentMatch = NULL;
 static T_getLocalPlayer pGetLocalPlayer = NULL;
 static T_w2s     pW2S = NULL;
 static T_raycast3 pRaycast3 = NULL;
+static T_raycast4 pRaycast4 = NULL;
+static T_objGetType pObjectGetType = NULL;
+static T_findObjects pFindObjectsOfType = NULL;
+static void* g_playerTypeObj = NULL;
 static T_getInt  pGetW = NULL;
 static T_getInt  pGetH = NULL;
 static T_getInt  pGetCurHP = NULL;
@@ -181,6 +188,9 @@ static void resolveFns() {
     pGetLocalPlayer  = (T_getLocalPlayer)(g_base + RVA_Match_GetLocalPlayer);
     pW2S             = (T_w2s)(g_base + RVA_Camera_WorldToScreenPoint);
     pRaycast3        = (T_raycast3)(g_base + RVA_Physics_Raycast3);
+    pRaycast4        = (T_raycast4)(g_base + RVA_Physics_Raycast4);
+    pObjectGetType   = (T_objGetType)(g_base + RVA_Object_GetType);
+    pFindObjectsOfType = (T_findObjects)(g_base + RVA_UnityObject_FindObjectsOfType);
     pGetW            = (T_getInt)(g_base + RVA_Camera_get_pixelWidth);
     pGetH            = (T_getInt)(g_base + RVA_Camera_get_pixelHeight);
     pGetTransform    = (T_getTransform)(g_base + RVA_Component_get_transform);
@@ -288,17 +298,16 @@ static void enterRecovery(int frames) {
 }
 
 static BOOL HasLineOfSight(Vec3 from, Vec3 to, uintptr_t targetPlayer) {
+    (void)targetPlayer;
     if (!g_wallCheck) return YES;
-    if (pRaycast3 && IsValidVec3(from) && IsValidVec3(to)) {
+    if (pRaycast4 && IsValidVec3(from) && IsValidVec3(to)) {
         Vec3 dir = V3_Sub(to, from);
         float dist = V3_Len(dir);
-        if (dist > 1.0f && isfinite(dist)) {
+        if (dist > 3.5f && isfinite(dist)) {
             dir.x /= dist; dir.y /= dist; dir.z /= dist;
-            if (pRaycast3(from, dir, dist - 0.85f)) return NO;
+            Vec3 start = { from.x + dir.x * 2.5f, from.y + dir.y * 2.5f, from.z + dir.z * 2.5f };
+            if (pRaycast4(start, dir, dist - 3.35f, 1)) return NO;
         }
-    }
-    if (pIsVisible && IsValidPtr(targetPlayer)) {
-        return pIsVisible((void*)targetPlayer);
     }
     return YES;
 }
@@ -455,8 +464,6 @@ static void* silentThreadFunc(void* arg) {
                     Vec3 targetPos = liveValid ? liveTarget : (Vec3){g_silentTargetX, g_silentTargetY, g_silentTargetZ};
                     if (targetPos.x == 0 && targetPos.y == 0 && targetPos.z == 0) { usleep(200); continue; }
 
-                    if (g_wallCheck && pIsVisible && !pIsVisible((void*)targetPawn)) { usleep(200); continue; }
-
                     uint64_t start = mach_absolute_time();
                     uint64_t elapsedUs;
                     int guard = 0;
@@ -491,9 +498,7 @@ static void* silentThreadFunc(void* arg) {
                         targetPos = liveValid ? liveTarget : (Vec3){g_silentTargetX, g_silentTargetY, g_silentTargetZ};
                     }
                     if (targetPos.x != 0 || targetPos.y != 0 || targetPos.z != 0) {
-                        if (!g_wallCheck || !pIsVisible || pIsVisible((void*)targetPawn)) {
-                            ApplySilentAimRaw(ho, targetPawn, targetPos);
-                        }
+                        ApplySilentAimRaw(ho, targetPawn, targetPos);
                     }
                     usleep(100);
                 }
@@ -638,55 +643,7 @@ static void pollTick(void) {
         NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
 
         void* match = pCurrentMatch();
-        if (!IsValidPtr((uintptr_t)match)) { enterRecovery(25); return; }
-
-        void* playerBuf[180];
-        uintptr_t len = 0;
-
-        uintptr_t listOffsets[2] = { OFFSET_Match_PlayersList1, OFFSET_Match_PlayersList2 };
-        for (int li = 0; li < 2; li++) {
-            uintptr_t listPtr = 0;
-            if (!SafeRead((uintptr_t)match + listOffsets[li], &listPtr, sizeof(listPtr)) || !IsValidPtr(listPtr)) continue;
-            uintptr_t items = 0;
-            int32_t size = 0;
-            uintptr_t arrLen = 0;
-            if (!SafeRead(listPtr + 0x10, &items, sizeof(items)) || !IsValidPtr(items)) continue;
-            if (!SafeRead(listPtr + 0x18, &size, sizeof(size)) || size <= 0 || size > 180) continue;
-            if (!SafeRead(items + 0x18, &arrLen, sizeof(arrLen)) || arrLen == 0 || (uintptr_t)size > arrLen) continue;
-            for (int32_t k = 0; k < size && len < 180; k++) {
-                void* pObj = NULL;
-                if (SafeRead(items + 0x20 + (uintptr_t)k * sizeof(void*), &pObj, sizeof(pObj)) && IsUnityObjectAliveFast(pObj)) {
-                    BOOL dup = NO;
-                    for (uintptr_t d = 0; d < len; d++) { if (playerBuf[d] == pObj) { dup = YES; break; } }
-                    if (!dup) playerBuf[len++] = pObj;
-                }
-            }
-        }
-        uintptr_t dictOffsets[2] = { OFFSET_Match_PlayersDict1, OFFSET_Match_PlayersDict2 };
-        for (int di = 0; di < 2; di++) {
-            uintptr_t dictPtr = 0;
-            if (!SafeRead((uintptr_t)match + dictOffsets[di], &dictPtr, sizeof(dictPtr)) || !IsValidPtr(dictPtr)) continue;
-            uintptr_t entries = 0;
-            int32_t count = 0;
-            uintptr_t entLen = 0;
-            if (!SafeRead(dictPtr + 0x18, &entries, sizeof(entries)) || !IsValidPtr(entries)) continue;
-            if (!SafeRead(dictPtr + 0x20, &count, sizeof(count)) || count <= 0 || count > 180) continue;
-            if (!SafeRead(entries + 0x18, &entLen, sizeof(entLen)) || entLen == 0 || (uintptr_t)count > entLen) continue;
-            for (int32_t k = 0; k < count && len < 180; k++) {
-                uintptr_t e = entries + 0x20 + (uintptr_t)k * 24;
-                int32_t hashCode = -1;
-                void* val = NULL;
-                if (SafeRead(e, &hashCode, sizeof(hashCode)) && hashCode >= 0) {
-                    if (SafeRead(e + 0x10, &val, sizeof(val)) && IsUnityObjectAliveFast(val)) {
-                        BOOL dup = NO;
-                        for (uintptr_t d = 0; d < len; d++) { if (playerBuf[d] == val) { dup = YES; break; } }
-                        if (!dup) playerBuf[len++] = val;
-                    }
-                }
-            }
-        }
-        if (len == 0) { enterRecovery(2); return; }
-        void** data = playerBuf;
+        if (!IsValidPtr((uintptr_t)match)) { enterRecovery(2); return; }
 
         uintptr_t localPlayerPtr = 0;
         uintptr_t lpRaw = 0;
@@ -697,16 +654,53 @@ static void pollTick(void) {
             void* lp = pGetLocalPlayer(match);
             if (IsUnityObjectAliveFast(lp)) localPlayerPtr = (uintptr_t)lp;
         }
-        if (!localPlayerPtr && pIsLocalPlayer) {
-            for (uintptr_t j = 0; j < len; j++) {
-                void* player = data[j];
-                if (IsUnityObjectAliveFast(player) && pIsLocalPlayer(player)) {
-                    localPlayerPtr = (uintptr_t)player;
-                    break;
+        if (!IsUnityObjectAliveFast((void*)localPlayerPtr)) { enterRecovery(2); return; }
+
+        if (!g_playerTypeObj && pObjectGetType) {
+            void* tObj = pObjectGetType((void*)localPlayerPtr);
+            if (IsValidPtr((uintptr_t)tObj)) g_playerTypeObj = tObj;
+        }
+
+        void* playerBuf[180];
+        uintptr_t len = 0;
+        if (g_playerTypeObj && pFindObjectsOfType) {
+            void* arr = pFindObjectsOfType(g_playerTypeObj);
+            uintptr_t arrLen = 0;
+            if (IsValidPtr((uintptr_t)arr) && SafeRead((uintptr_t)arr + 0x18, &arrLen, sizeof(arrLen)) && arrLen > 0 && arrLen <= 180) {
+                for (uintptr_t k = 0; k < arrLen; k++) {
+                    void* pObj = NULL;
+                    if (SafeRead((uintptr_t)arr + 0x20 + k * sizeof(void*), &pObj, sizeof(pObj)) && IsUnityObjectAliveFast(pObj)) {
+                        playerBuf[len++] = pObj;
+                    }
                 }
             }
         }
-        if (!IsUnityObjectAliveFast((void*)localPlayerPtr)) { enterRecovery(30); return; }
+        if (len == 0) {
+            uintptr_t dictOffsets[2] = { OFFSET_Match_PlayersDict1, OFFSET_Match_PlayersDict2 };
+            for (int di = 0; di < 2; di++) {
+                uintptr_t dictPtr = 0;
+                if (!SafeRead((uintptr_t)match + dictOffsets[di], &dictPtr, sizeof(dictPtr)) || !IsValidPtr(dictPtr)) continue;
+                uintptr_t entries = 0;
+                int32_t count = 0;
+                uintptr_t entLen = 0;
+                if (!SafeRead(dictPtr + 0x18, &entries, sizeof(entries)) || !IsValidPtr(entries)) continue;
+                if (!SafeRead(dictPtr + 0x20, &count, sizeof(count)) || count <= 0 || count > 180) continue;
+                if (!SafeRead(entries + 0x18, &entLen, sizeof(entLen)) || entLen == 0 || (uintptr_t)count > entLen) continue;
+                for (int32_t k = 0; k < count && len < 180; k++) {
+                    uintptr_t e = entries + 0x20 + (uintptr_t)k * 24;
+                    int32_t hashCode = -1;
+                    void* val = NULL;
+                    if (SafeRead(e, &hashCode, sizeof(hashCode)) && hashCode >= 0) {
+                        if (SafeRead(e + 0x10, &val, sizeof(val)) && IsUnityObjectAliveFast(val)) {
+                            BOOL dup = NO;
+                            for (uintptr_t d = 0; d < len; d++) { if (playerBuf[d] == val) { dup = YES; break; } }
+                            if (!dup) playerBuf[len++] = val;
+                        }
+                    }
+                }
+            }
+        }
+        void** data = playerBuf;
 
         BOOL localAlive = YES;
         if (pIsDead   && pIsDead((void*)localPlayerPtr))   localAlive = NO;
@@ -783,7 +777,9 @@ static void pollTick(void) {
             if (hp > maxHp) hp = maxHp;
             t.cachedHp = hp;
 
-            BOOL isBot = *(bool*)((uintptr_t)player + OFFSET_Player_IsClientBot);
+            uint8_t botByte = 0;
+            SafeRead((uintptr_t)player + OFFSET_Player_IsClientBot, &botByte, sizeof(botByte));
+            BOOL isBot = (botByte != 0);
             if (isBot && !g_bot) continue;
 
             char tName[64] = {0};

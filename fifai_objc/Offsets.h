@@ -54,6 +54,9 @@
 
 #define RVA_Physics_Raycast                    0x696008C
 #define RVA_Physics_Raycast3                   0x8E125E0
+#define RVA_Physics_Raycast4                   0x8E12478
+#define RVA_Object_GetType                     0x8BBDFBC
+#define RVA_UnityObject_FindObjectsOfType      0x8DA323C
 
 #define OFFSET_Player_PlayerID                 0x480
 #define OFFSET_Player_IsClientBot              0x518
