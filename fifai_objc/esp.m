@@ -614,7 +614,7 @@ static void applyNoHookMods(uintptr_t localPlayerPtr) {
         }
     }
 
-    if (g_noRecoil || g_straightBullet) {
+    if (g_noRecoil || g_straightBullet || g_aimHead || g_aimNeck) {
         uintptr_t weapon = 0;
         if (SafeRead(localPlayerPtr + OFFSET_Player_ActiveWeapon, &weapon, sizeof(weapon)) && IsValidPtr(weapon)) {
             uintptr_t feel = 0;
@@ -1001,7 +1001,7 @@ static void pollTick(void) {
                         Quat finalRot = targetRot;
                         if (pGetAimRotation && pQuatSlerp) {
                             Quat curRot = pGetAimRotation((void*)localPlayerPtr);
-                            finalRot = pQuatSlerp(curRot, targetRot, 0.35f);
+                            finalRot = pQuatSlerp(curRot, targetRot, 0.95f);
                         }
                         pSetAimRotation((void*)localPlayerPtr, finalRot, true);
                     }
