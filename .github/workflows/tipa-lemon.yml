@@ -1,0 +1,25 @@
+name: Build Mizze TIPA (Bone Aim + AntiCrack)
+on:
+  push:
+    branches: [codex/tipa-lemon-fix]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tipa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Theos and iOS toolchain
+        uses: Randomblock1/theos-action@v1
+      - name: Build MizzeFFVN TIPA
+        env:
+          MIZZE_INTEGRITY_SIGNING_KEY: ${{ secrets.MIZZE_INTEGRITY_SIGNING_KEY }}
+        run: |
+          make clean all FINALPACKAGE=1 FOR_RELEASE=1
+          python3 package_tipa.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mizze-tipa-lemon-fix
+          path: packages/*.tipa
