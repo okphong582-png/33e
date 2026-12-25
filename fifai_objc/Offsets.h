@@ -111,6 +111,11 @@
 #define OFFSET_GunFeel_VisualYawScale          0x210
 #define OFFSET_GunFeel_EnableRecoil            0x214
 #define OFFSET_GunFeel_EnableVisualRecoil      0x215
+#define OFFSET_GunFeel_AdsSoftMaxH             0x94
+#define OFFSET_GunFeel_AdsSoftMaxV             0x98
+#define OFFSET_GunFeel_AdsSoftSustain          0xB4
+#define OFFSET_GunFeel_HipSoftSustain          0xF4
+#define OFFSET_GunFeel_StrongAimAssistShot     0x1A0
 
 #define RVA_GameVarDef_TypeInfo                0xBB4D1F8ULL
 #define OFFSET_GameVarDef_TypeInfoStatics      0xB8ULL

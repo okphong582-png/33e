@@ -633,6 +633,20 @@ static void applyNoHookMods(uintptr_t localPlayerPtr) {
             }
         }
     }
+
+    if (g_aimHead || g_aimNeck) {
+        uintptr_t weapon = 0;
+        if (SafeRead(localPlayerPtr + OFFSET_Player_ActiveWeapon, &weapon, sizeof(weapon)) && IsValidPtr(weapon)) {
+            uintptr_t feel = 0;
+            if (SafeRead(weapon + OFFSET_Weapon_GunFeelProfile, &feel, sizeof(feel)) && IsValidPtr(feel)) {
+                *(float*)(feel + OFFSET_GunFeel_AdsSoftMaxH)         = 1.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsSoftMaxV)         = 1.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsSoftSustain)      = 1.0f;
+                *(float*)(feel + OFFSET_GunFeel_HipSoftSustain)      = 1.0f;
+                *(uint32_t*)(feel + OFFSET_GunFeel_StrongAimAssistShot) = 1;
+            }
+        }
+    }
 }
 
 static void pollTick(void) {
