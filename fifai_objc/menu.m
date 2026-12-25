@@ -1,14 +1,17 @@
 #import "Shared.h"
+#import "MizzeLogo.h"
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
 
-#define THEME_ACCENT        [UIColor colorWithRed:220.0/255.0 green:45.0/255.0  blue:65.0/255.0  alpha:1.0]
-#define THEME_ACCENT_HI     [UIColor colorWithRed:255.0/255.0 green:75.0/255.0  blue:95.0/255.0  alpha:1.0]
-#define THEME_BG            [UIColor colorWithRed:12.0/255.0  green:12.0/255.0  blue:15.0/255.0  alpha:0.96]
-#define THEME_PANEL         [UIColor colorWithRed:20.0/255.0  green:20.0/255.0  blue:25.0/255.0  alpha:1.0]
-#define THEME_TEXT          [UIColor colorWithRed:238.0/255.0 green:238.0/255.0 blue:244.0/255.0 alpha:1.0]
-#define THEME_BORDER        [UIColor colorWithRed:58.0/255.0  green:58.0/255.0  blue:70.0/255.0  alpha:1.0]
-#define THEME_FRAME         [UIColor colorWithRed:30.0/255.0  green:30.0/255.0  blue:38.0/255.0  alpha:1.0]
+#define THEME_ACCENT        [UIColor colorWithRed:255.0/255.0 green:46.0/255.0  blue:76.0/255.0  alpha:1.0]
+#define THEME_ACCENT_HI     [UIColor colorWithRed:255.0/255.0 green:85.0/255.0  blue:110.0/255.0 alpha:1.0]
+#define THEME_BG            [UIColor colorWithRed:9.0/255.0   green:9.0/255.0   blue:13.0/255.0  alpha:0.97]
+#define THEME_PANEL         [UIColor colorWithRed:18.0/255.0  green:18.0/255.0  blue:25.0/255.0  alpha:1.0]
+#define THEME_CARD          [UIColor colorWithRed:20.0/255.0  green:20.0/255.0  blue:28.0/255.0  alpha:1.0]
+#define THEME_TEXT          [UIColor colorWithRed:242.0/255.0 green:242.0/255.0 blue:248.0/255.0 alpha:1.0]
+#define THEME_MUTED         [UIColor colorWithRed:155.0/255.0 green:155.0/255.0 blue:170.0/255.0 alpha:1.0]
+#define THEME_BORDER        [UIColor colorWithRed:38.0/255.0  green:38.0/255.0  blue:52.0/255.0  alpha:1.0]
+#define THEME_FRAME         [UIColor colorWithRed:32.0/255.0  green:32.0/255.0  blue:42.0/255.0  alpha:1.0]
 
 static NSDictionary *g_textAttrs7 = nil;
 static NSDictionary *g_textAttrs20 = nil;
@@ -48,7 +51,7 @@ static NSDictionary *g_textAttrs20 = nil;
     if (self.showAimFov && g_fov > 5.0f && g_fov < 1000.0f) {
         CGPoint c = CGPointMake(rect.size.width/2, rect.size.height/2);
         CGContextSetStrokeColorWithColor(ctx, [UIColor whiteColor].CGColor);
-        CGContextSetLineWidth(ctx, 0.6);
+        CGContextSetLineWidth(ctx, 0.7);
         CGContextStrokeEllipseInRect(ctx, CGRectMake(c.x - g_fov, c.y - g_fov, g_fov*2, g_fov*2));
     }
     if (self.countText.length > 0) {
@@ -58,7 +61,7 @@ static NSDictionary *g_textAttrs20 = nil;
 
     UIColor *col = [UIColor whiteColor];
     CGContextSetStrokeColorWithColor(ctx, col.CGColor);
-    CGContextSetLineWidth(ctx, 0.8);
+    CGContextSetLineWidth(ctx, 0.9);
 
     for (NSNumber *key in targets) {
         ESPTarget *t = targets[key];
@@ -114,7 +117,7 @@ static NSDictionary *g_textAttrs20 = nil;
         }
         if (self.showHp) {
             float ratio = fmaxf(0.0f, fminf(1.0f, t.hpRatio));
-            float barX = box.origin.x - 4, barW = 1.2f, barH = box.size.height;
+            float barX = box.origin.x - 4, barW = 1.4f, barH = box.size.height;
             CGContextSetFillColorWithColor(ctx, [UIColor colorWithWhite:0.15 alpha:0.8].CGColor);
             CGContextFillRect(ctx, CGRectMake(barX, boxY, barW, barH));
             UIColor *hpC = ratio > 0.5f ? [UIColor greenColor]
@@ -127,6 +130,11 @@ static NSDictionary *g_textAttrs20 = nil;
 }
 @end
 
+@interface ModMenuWindow ()
+@property (nonatomic, strong) UILabel *espDistVal;
+@property (nonatomic, strong) UILabel *fovVal;
+@property (nonatomic, strong) UILabel *hsRateVal;
+@end
 
 @implementation ModMenuWindow
 
@@ -139,8 +147,8 @@ static NSDictionary *g_textAttrs20 = nil;
         self.rootViewController.view.backgroundColor = [UIColor clearColor];
 
         CGFloat sw = frame.size.width, sh = frame.size.height;
-        CGFloat mw = MIN(400.0, sw - 24.0);
-        CGFloat mh = MIN(sh * 0.72, 460.0);
+        CGFloat mw = MIN(380.0, sw - 24.0);
+        CGFloat mh = MIN(sh * 0.74, 460.0);
 
         self.espLayer = [[ESPLayer alloc] initWithFrame:CGRectMake(0, 0, sw, sh)];
         self.espLayer.hidden = YES;
@@ -148,57 +156,74 @@ static NSDictionary *g_textAttrs20 = nil;
 
         self.menuView = [[UIView alloc] initWithFrame:CGRectMake((sw-mw)/2, (sh-mh)/2, mw, mh)];
         self.menuView.backgroundColor = THEME_BG;
-        self.menuView.layer.cornerRadius = 8;
+        self.menuView.layer.cornerRadius = 16;
         self.menuView.layer.borderWidth = 1.0;
         self.menuView.layer.borderColor = THEME_BORDER.CGColor;
         self.menuView.clipsToBounds = YES;
-        self.menuView.layer.shadowColor = THEME_ACCENT.CGColor;
-        self.menuView.layer.shadowOpacity = 0.25;
-        self.menuView.layer.shadowRadius = 12;
-        self.menuView.layer.shadowOffset = CGSizeZero;
+        self.menuView.layer.shadowColor = [UIColor blackColor].CGColor;
+        self.menuView.layer.shadowOpacity = 0.65;
+        self.menuView.layer.shadowRadius = 18;
+        self.menuView.layer.shadowOffset = CGSizeMake(0, 8);
         [self.rootViewController.view addSubview:self.menuView];
 
-        UIView *tb = [[UIView alloc] initWithFrame:CGRectMake(0, 0, mw, 34)];
-        tb.backgroundColor = THEME_PANEL;
-        [self.menuView addSubview:tb];
+        UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0, 0, mw, 46)];
+        hdr.backgroundColor = THEME_PANEL;
+        [self.menuView addSubview:hdr];
+        [hdr addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)]];
 
-        UIView *accLine = [[UIView alloc] initWithFrame:CGRectMake(0, 32, mw, 2)];
-        accLine.backgroundColor = THEME_ACCENT;
-        [tb addSubview:accLine];
+        UIView *accentLine = [[UIView alloc] initWithFrame:CGRectMake(0, 45, mw, 1)];
+        accentLine.backgroundColor = THEME_BORDER;
+        [hdr addSubview:accentLine];
 
-        UILabel *tl = [[UILabel alloc] initWithFrame:CGRectMake(12, 0, mw-44, 32)];
-        tl.text = @"MIZZE";
+        UIImageView *hdrLogo = [[UIImageView alloc] initWithFrame:CGRectMake(12, 10, 26, 26)];
+        hdrLogo.image = MizzeLogoImage();
+        hdrLogo.contentMode = UIViewContentModeScaleAspectFill;
+        hdrLogo.layer.cornerRadius = 13;
+        hdrLogo.layer.borderWidth = 1.0;
+        hdrLogo.layer.borderColor = THEME_ACCENT.CGColor;
+        hdrLogo.clipsToBounds = YES;
+        [hdr addSubview:hdrLogo];
+
+        UILabel *tl = [[UILabel alloc] initWithFrame:CGRectMake(46, 8, 170, 18)];
+        tl.text = @"MIZZE VIP";
         tl.textColor = THEME_TEXT;
-        tl.font = [UIFont boldSystemFontOfSize:13];
-        [tb addSubview:tl];
+        tl.font = [UIFont boldSystemFontOfSize:14];
+        [hdr addSubview:tl];
 
-        UIButton *cb = [UIButton buttonWithType:UIButtonTypeSystem];
-        cb.frame = CGRectMake(mw-38, 0, 34, 32);
-        [cb setTitle:@"✕" forState:UIControlStateNormal];
-        [cb setTitleColor:THEME_TEXT forState:UIControlStateNormal];
-        cb.titleLabel.font = [UIFont boldSystemFontOfSize:16];
-        [cb addTarget:self action:@selector(closeMenu) forControlEvents:UIControlEventTouchUpInside];
-        [tb addSubview:cb];
+        UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(46, 25, 170, 13)];
+        sub.text = @"FFTH 1.135.1 • Không Hook";
+        sub.textColor = THEME_MUTED;
+        sub.font = [UIFont systemFontOfSize:10 weight:UIFontWeightMedium];
+        [hdr addSubview:sub];
 
-        UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
-        [tb addGestureRecognizer:pan];
+        UIButton *xb = [UIButton buttonWithType:UIButtonTypeCustom];
+        xb.frame = CGRectMake(mw-38, 10, 26, 26);
+        xb.backgroundColor = THEME_FRAME;
+        xb.layer.cornerRadius = 13;
+        xb.layer.borderWidth = 1.0;
+        xb.layer.borderColor = THEME_BORDER.CGColor;
+        [xb setTitle:@"✕" forState:UIControlStateNormal];
+        xb.titleLabel.font = [UIFont boldSystemFontOfSize:11];
+        [xb setTitleColor:THEME_MUTED forState:UIControlStateNormal];
+        [xb addTarget:self action:@selector(closeMenu) forControlEvents:UIControlEventTouchUpInside];
+        [hdr addSubview:xb];
 
-        self.tabControl = [[UISegmentedControl alloc] initWithItems:@[@"ESP", @"Silent", @"Weapon"]];
-        self.tabControl.frame = CGRectMake(10, 46, mw-20, 32);
+        self.tabControl = [[UISegmentedControl alloc] initWithItems:@[@"ESP", @"Ngắm Ảo", @"Vũ Khí"]];
+        self.tabControl.frame = CGRectMake(12, 54, mw-24, 30);
         self.tabControl.selectedSegmentIndex = 0;
-        self.tabControl.backgroundColor = THEME_FRAME;
+        self.tabControl.backgroundColor = THEME_PANEL;
         self.tabControl.selectedSegmentTintColor = THEME_ACCENT;
-        [self.tabControl setTitleTextAttributes:@{NSForegroundColorAttributeName:THEME_TEXT, NSFontAttributeName:[UIFont boldSystemFontOfSize:12]} forState:UIControlStateNormal];
-        [self.tabControl setTitleTextAttributes:@{NSForegroundColorAttributeName:[UIColor whiteColor], NSFontAttributeName:[UIFont boldSystemFontOfSize:12]} forState:UIControlStateSelected];
+        [self.tabControl setTitleTextAttributes:@{NSForegroundColorAttributeName:THEME_MUTED, NSFontAttributeName:[UIFont boldSystemFontOfSize:11.5]} forState:UIControlStateNormal];
+        [self.tabControl setTitleTextAttributes:@{NSForegroundColorAttributeName:[UIColor whiteColor], NSFontAttributeName:[UIFont boldSystemFontOfSize:11.5]} forState:UIControlStateSelected];
         [self.tabControl addTarget:self action:@selector(tabChanged:) forControlEvents:UIControlEventValueChanged];
         [self.menuView addSubview:self.tabControl];
 
-        CGFloat scrollY = 88;
-        CGFloat scrollH = mh - scrollY - 4;
+        CGFloat scrollY = 92;
+        CGFloat scrollH = mh - scrollY - 8;
 
         UIScrollView *espScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, scrollY, mw, scrollH)];
         espScroll.backgroundColor = [UIColor clearColor];
-        espScroll.contentSize = CGSizeMake(mw, 260);
+        espScroll.contentSize = CGSizeMake(mw, 320);
         espScroll.showsVerticalScrollIndicator = YES;
         espScroll.alwaysBounceVertical = YES;
         self.espView = espScroll;
@@ -206,7 +231,7 @@ static NSDictionary *g_textAttrs20 = nil;
 
         UIScrollView *aimScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, scrollY, mw, scrollH)];
         aimScroll.backgroundColor = [UIColor clearColor];
-        aimScroll.contentSize = CGSizeMake(mw, 380);
+        aimScroll.contentSize = CGSizeMake(mw, 410);
         aimScroll.showsVerticalScrollIndicator = YES;
         aimScroll.alwaysBounceVertical = YES;
         aimScroll.hidden = YES;
@@ -215,119 +240,68 @@ static NSDictionary *g_textAttrs20 = nil;
 
         UIScrollView *miscScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, scrollY, mw, scrollH)];
         miscScroll.backgroundColor = [UIColor clearColor];
-        miscScroll.contentSize = CGSizeMake(mw, 340);
+        miscScroll.contentSize = CGSizeMake(mw, 330);
         miscScroll.showsVerticalScrollIndicator = YES;
         miscScroll.alwaysBounceVertical = YES;
         miscScroll.hidden = YES;
         self.miscView = miscScroll;
         [self.menuView addSubview:miscScroll];
 
-        CGFloat colW = (mw-30)/2.0;
+        CGFloat colW = (mw - 32) / 2.0;
 
-        self.checkESP    = [self chk:self.espView x:12 y:8   w:mw-24 t:@"Enable ESP"   a:@selector(onESPTapped)];
-        self.espBoxBtn   = [self chk:self.espView x:12 y:44  w:colW  t:@"Box"          a:@selector(onEspBoxTapped)];
-        self.espLineBtn  = [self chk:self.espView x:12+colW+6 y:44 w:colW t:@"Line"    a:@selector(onEspLineTapped)];
-        self.espNameBtn  = [self chk:self.espView x:12 y:80  w:colW  t:@"Name"         a:@selector(onEspNameTapped)];
-        self.espDistBtn  = [self chk:self.espView x:12+colW+6 y:80 w:colW t:@"Distance" a:@selector(onEspDistTapped)];
-        self.espHpBtn    = [self chk:self.espView x:12 y:116 w:colW  t:@"Health Bar"   a:@selector(onEspHpTapped)];
-        self.espCountBtn = [self chk:self.espView x:12+colW+6 y:116 w:colW t:@"Count"  a:@selector(onEspCountTapped)];
-        self.espBotBtn   = [self chk:self.espView x:12 y:152 w:mw-24 t:@"Show Bots"    a:@selector(onEspBotTapped)];
+        self.checkESP    = [self chk:self.espView x:12 y:4   w:mw-24 t:@"Bật ESP"         a:@selector(onESPTapped)];
+        self.espBoxBtn   = [self chk:self.espView x:12 y:46  w:colW  t:@"Khung (Box)"     a:@selector(onEspBoxTapped)];
+        self.espLineBtn  = [self chk:self.espView x:12+colW+8 y:46 w:colW t:@"Đường Kẻ"   a:@selector(onEspLineTapped)];
+        self.espNameBtn  = [self chk:self.espView x:12 y:88  w:colW  t:@"Hiện Tên"        a:@selector(onEspNameTapped)];
+        self.espDistBtn  = [self chk:self.espView x:12+colW+8 y:88 w:colW t:@"Khoảng Cách" a:@selector(onEspDistTapped)];
+        self.espHpBtn    = [self chk:self.espView x:12 y:130 w:colW  t:@"Thanh Máu"       a:@selector(onEspHpTapped)];
+        self.espCountBtn = [self chk:self.espView x:12+colW+8 y:130 w:colW t:@"Đếm Người" a:@selector(onEspCountTapped)];
+        self.espBotBtn   = [self chk:self.espView x:12 y:172 w:mw-24 t:@"Hiện Bot"        a:@selector(onEspBotTapped)];
 
-        UILabel *edL = [[UILabel alloc] initWithFrame:CGRectMake(12, 188, mw-24, 16)];
-        edL.text = @"Max Distance (M):"; edL.textColor = THEME_TEXT;
-        edL.font = [UIFont boldSystemFontOfSize:11];
-        [self.espView addSubview:edL];
+        UILabel *dv = nil;
+        self.espDistSlider = [self sliderCard:self.espView x:12 y:216 w:mw-24 title:@"Tầm Quét ESP" min:50 max:500 val:g_maxDist fmt:@"%.0fm" valLabel:&dv a:@selector(espDistChanged:)];
+        self.espDistVal = dv;
 
-        self.espDistSlider = [[UISlider alloc] initWithFrame:CGRectMake(12, 206, mw-24, 30)];
-        self.espDistSlider.minimumValue = 50.0; self.espDistSlider.maximumValue = 500.0;
-        self.espDistSlider.value = g_maxDist;
-        self.espDistSlider.minimumTrackTintColor = THEME_ACCENT;
-        self.espDistSlider.maximumTrackTintColor = THEME_FRAME;
-        self.espDistSlider.thumbTintColor = THEME_ACCENT;
-        [self.espDistSlider addTarget:self action:@selector(espDistChanged:) forControlEvents:UIControlEventValueChanged];
-        [self.espView addSubview:self.espDistSlider];
+        self.silentAimBtn   = [self chk:self.aimView x:12 y:4   w:mw-24 t:@"Bật Silent Aim"            a:@selector(onSilentAimTapped)];
+        self.skipKnockedBtn = [self chk:self.aimView x:12 y:46  w:mw-24 t:@"Bỏ Qua Địch Gục"           a:@selector(onSkipKnockedTapped)];
+        self.wallCheckBtn   = [self chk:self.aimView x:12 y:88  w:mw-24 t:@"Check Tường (Không Xuyên)" a:@selector(onWallCheckTapped)];
 
-        self.silentAimBtn   = [self chk:self.aimView x:12 y:8  w:mw-24 t:@"Silent Aim"    a:@selector(onSilentAimTapped)];
-        self.skipKnockedBtn = [self chk:self.aimView x:12 y:44 w:mw-24 t:@"Skip Knocked"  a:@selector(onSkipKnockedTapped)];
-        self.wallCheckBtn   = [self chk:self.aimView x:12 y:80 w:mw-24 t:@"Wall Check"    a:@selector(onWallCheckTapped)];
-
-        UILabel *bpL = [[UILabel alloc] initWithFrame:CGRectMake(12, 118, mw-24, 16)];
-        bpL.text = @"Aim Body Part:"; bpL.textColor = THEME_TEXT;
+        UILabel *bpL = [[UILabel alloc] initWithFrame:CGRectMake(14, 134, mw-28, 16)];
+        bpL.text = @"Vị Trí Ngắm:";
+        bpL.textColor = THEME_MUTED;
         bpL.font = [UIFont boldSystemFontOfSize:11];
         [self.aimView addSubview:bpL];
 
-        self.bodyPartSegment = [[UISegmentedControl alloc] initWithItems:@[@"Head",@"Neck",@"Body"]];
-        self.bodyPartSegment.frame = CGRectMake(12, 136, mw-24, 30);
+        self.bodyPartSegment = [[UISegmentedControl alloc] initWithItems:@[@"Đầu", @"Cổ", @"Thân"]];
+        self.bodyPartSegment.frame = CGRectMake(12, 154, mw-24, 30);
         self.bodyPartSegment.selectedSegmentIndex = AimBodyPartHead;
-        self.bodyPartSegment.backgroundColor = THEME_FRAME;
+        self.bodyPartSegment.backgroundColor = THEME_CARD;
         self.bodyPartSegment.selectedSegmentTintColor = THEME_ACCENT;
-        [self.bodyPartSegment setTitleTextAttributes:@{NSForegroundColorAttributeName:THEME_TEXT, NSFontAttributeName:[UIFont boldSystemFontOfSize:11]} forState:UIControlStateNormal];
+        [self.bodyPartSegment setTitleTextAttributes:@{NSForegroundColorAttributeName:THEME_MUTED, NSFontAttributeName:[UIFont boldSystemFontOfSize:11]} forState:UIControlStateNormal];
         [self.bodyPartSegment setTitleTextAttributes:@{NSForegroundColorAttributeName:[UIColor whiteColor], NSFontAttributeName:[UIFont boldSystemFontOfSize:11]} forState:UIControlStateSelected];
         [self.bodyPartSegment addTarget:self action:@selector(bodyPartChanged:) forControlEvents:UIControlEventValueChanged];
         [self.aimView addSubview:self.bodyPartSegment];
 
-        UILabel *fL = [[UILabel alloc] initWithFrame:CGRectMake(12, 180, mw-24, 16)];
-        fL.text = @"FOV Size:"; fL.textColor = THEME_TEXT;
-        fL.font = [UIFont boldSystemFontOfSize:11];
-        [self.aimView addSubview:fL];
+        UILabel *fv = nil, *hv = nil;
+        self.fovSlider    = [self sliderCard:self.aimView x:12 y:194 w:mw-24 title:@"Kích Thước FOV" min:30 max:500 val:g_fov fmt:@"%.0f" valLabel:&fv a:@selector(fovChanged:)];
+        self.fovVal = fv;
+        self.hsRateSlider = [self sliderCard:self.aimView x:12 y:268 w:mw-24 title:@"Tỉ Lệ Headshot" min:0 max:100 val:g_silentHSRate fmt:@"%.0f%%" valLabel:&hv a:@selector(hsRateChanged:)];
+        self.hsRateVal = hv;
 
-        self.fovSlider = [[UISlider alloc] initWithFrame:CGRectMake(12, 198, mw-24, 30)];
-        self.fovSlider.minimumValue = 30.0; self.fovSlider.maximumValue = 500.0;
-        self.fovSlider.value = g_fov;
-        self.fovSlider.minimumTrackTintColor = THEME_ACCENT;
-        self.fovSlider.maximumTrackTintColor = THEME_FRAME;
-        self.fovSlider.thumbTintColor = THEME_ACCENT;
-        [self.fovSlider addTarget:self action:@selector(fovChanged:) forControlEvents:UIControlEventValueChanged];
-        [self.aimView addSubview:self.fovSlider];
+        self.resetGuestBtn = [self chk:self.aimView x:12 y:344 w:mw-24 t:@"Xóa Acc Khách" a:@selector(onResetGuestTapped)];
 
-        UILabel *hL = [[UILabel alloc] initWithFrame:CGRectMake(12, 240, mw-24, 16)];
-        hL.text = @"Silent HS Rate (%):"; hL.textColor = THEME_TEXT;
-        hL.font = [UIFont boldSystemFontOfSize:11];
-        [self.aimView addSubview:hL];
+        self.speedfireBtn = [self chk:self.miscView x:12 y:4 w:mw-24 t:@"Tốc Độ Bắn (No Hook)" a:@selector(onSpeedfireTapped)];
+        UILabel *sfv = nil;
+        self.speedfireSlider = [self sliderCard:self.miscView x:12 y:46 w:mw-24 title:@"Mức Tốc Độ Bắn" min:1.0 max:5.0 val:g_speedfireLevel fmt:@"%.1fx" valLabel:&sfv a:@selector(speedfireChanged:)];
+        self.speedfireLbl = sfv;
 
-        self.hsRateSlider = [[UISlider alloc] initWithFrame:CGRectMake(12, 258, mw-24, 30)];
-        self.hsRateSlider.minimumValue = 0.0; self.hsRateSlider.maximumValue = 100.0;
-        self.hsRateSlider.value = g_silentHSRate;
-        self.hsRateSlider.minimumTrackTintColor = THEME_ACCENT;
-        self.hsRateSlider.maximumTrackTintColor = THEME_FRAME;
-        self.hsRateSlider.thumbTintColor = THEME_ACCENT;
-        [self.hsRateSlider addTarget:self action:@selector(hsRateChanged:) forControlEvents:UIControlEventValueChanged];
-        [self.aimView addSubview:self.hsRateSlider];
+        self.speedBtn = [self chk:self.miscView x:12 y:122 w:mw-24 t:@"Chạy Nhanh (No Hook)" a:@selector(onSpeedTapped)];
+        UILabel *spv = nil;
+        self.speedSlider = [self sliderCard:self.miscView x:12 y:164 w:mw-24 title:@"Mức Tốc Độ Chạy" min:1.0 max:3.0 val:g_speedLevel fmt:@"%.1fx" valLabel:&spv a:@selector(speedChanged:)];
+        self.speedLbl = spv;
 
-        self.resetGuestBtn = [self chk:self.aimView x:12 y:300 w:mw-24 t:@"Reset acc khách" a:@selector(onResetGuestTapped)];
-
-        self.speedfireBtn = [self chk:self.miscView x:12 y:12 w:mw-24 t:@"Speedfire (No Hook)" a:@selector(onSpeedfireTapped)];
-        self.speedfireLbl = [[UILabel alloc] initWithFrame:CGRectMake(12, 42, mw-24, 16)];
-        self.speedfireLbl.text = [NSString stringWithFormat:@"Speedfire Level: %.1fx", g_speedfireLevel];
-        self.speedfireLbl.textColor = THEME_TEXT;
-        self.speedfireLbl.font = [UIFont boldSystemFontOfSize:11];
-        [self.miscView addSubview:self.speedfireLbl];
-        self.speedfireSlider = [[UISlider alloc] initWithFrame:CGRectMake(12, 60, mw-24, 28)];
-        self.speedfireSlider.minimumValue = 1.0; self.speedfireSlider.maximumValue = 5.0;
-        self.speedfireSlider.value = g_speedfireLevel;
-        self.speedfireSlider.minimumTrackTintColor = THEME_ACCENT;
-        self.speedfireSlider.maximumTrackTintColor = THEME_FRAME;
-        self.speedfireSlider.thumbTintColor = THEME_ACCENT;
-        [self.speedfireSlider addTarget:self action:@selector(speedfireChanged:) forControlEvents:UIControlEventValueChanged];
-        [self.miscView addSubview:self.speedfireSlider];
-
-        self.speedBtn = [self chk:self.miscView x:12 y:98 w:mw-24 t:@"Speed (No Hook)" a:@selector(onSpeedTapped)];
-        self.speedLbl = [[UILabel alloc] initWithFrame:CGRectMake(12, 128, mw-24, 16)];
-        self.speedLbl.text = [NSString stringWithFormat:@"Speed Level: %.1fx", g_speedLevel];
-        self.speedLbl.textColor = THEME_TEXT;
-        self.speedLbl.font = [UIFont boldSystemFontOfSize:11];
-        [self.miscView addSubview:self.speedLbl];
-        self.speedSlider = [[UISlider alloc] initWithFrame:CGRectMake(12, 146, mw-24, 28)];
-        self.speedSlider.minimumValue = 1.0; self.speedSlider.maximumValue = 3.0;
-        self.speedSlider.value = g_speedLevel;
-        self.speedSlider.minimumTrackTintColor = THEME_ACCENT;
-        self.speedSlider.maximumTrackTintColor = THEME_FRAME;
-        self.speedSlider.thumbTintColor = THEME_ACCENT;
-        [self.speedSlider addTarget:self action:@selector(speedChanged:) forControlEvents:UIControlEventValueChanged];
-        [self.miscView addSubview:self.speedSlider];
-
-        self.noReloadBtn = [self chk:self.miscView x:12 y:186 w:mw-24 t:@"No Reload (No Hook)" a:@selector(onNoReloadTapped)];
-        self.noRecoilBtn = [self chk:self.miscView x:12 y:218 w:mw-24 t:@"No Recoil (No Hook)" a:@selector(onNoRecoilTapped)];
+        self.noReloadBtn = [self chk:self.miscView x:12 y:240 w:mw-24 t:@"Không Nạp Đạn (No Hook)" a:@selector(onNoReloadTapped)];
+        self.noRecoilBtn = [self chk:self.miscView x:12 y:282 w:mw-24 t:@"Không Giật (No Hook)"    a:@selector(onNoRecoilTapped)];
 
         [self setCheck:self.checkESP on:NO];
         [self setCheck:self.espBoxBtn on:NO];
@@ -349,49 +323,100 @@ static NSDictionary *g_textAttrs20 = nil;
         self.menuView.hidden = YES;
 
         self.floatingBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-        self.floatingBtn.frame = CGRectMake(sw-64, 100, 50, 50);
-        self.floatingBtn.backgroundColor = [UIColor colorWithRed:10.0/255.0 green:10.0/255.0 blue:13.0/255.0 alpha:0.96];
-        self.floatingBtn.layer.cornerRadius = 25;
-        self.floatingBtn.layer.borderWidth = 1.8;
+        self.floatingBtn.frame = CGRectMake(sw-64, 100, 52, 52);
+        self.floatingBtn.backgroundColor = [UIColor blackColor];
+        self.floatingBtn.layer.cornerRadius = 26;
+        self.floatingBtn.layer.borderWidth = 2.0;
         self.floatingBtn.layer.borderColor = THEME_ACCENT.CGColor;
-        self.floatingBtn.layer.shadowColor = [UIColor blackColor].CGColor;
-        self.floatingBtn.layer.shadowOpacity = 0.75;
-        self.floatingBtn.layer.shadowRadius = 7;
-        self.floatingBtn.layer.shadowOffset = CGSizeZero;
-
-        UIBezierPath *eyeOutline = [UIBezierPath bezierPath];
-        [eyeOutline moveToPoint:CGPointMake(9, 25)];
-        [eyeOutline addQuadCurveToPoint:CGPointMake(41, 25) controlPoint:CGPointMake(25, 11)];
-        [eyeOutline addQuadCurveToPoint:CGPointMake(9, 25) controlPoint:CGPointMake(25, 39)];
-        [eyeOutline closePath];
-        CAShapeLayer *eyeLayer = [CAShapeLayer layer];
-        eyeLayer.path = eyeOutline.CGPath;
-        eyeLayer.fillColor = [UIColor colorWithWhite:0.08 alpha:1.0].CGColor;
-        eyeLayer.strokeColor = [UIColor colorWithWhite:0.92 alpha:1.0].CGColor;
-        eyeLayer.lineWidth = 1.8;
-        [self.floatingBtn.layer addSublayer:eyeLayer];
-
-        CAShapeLayer *irisLayer = [CAShapeLayer layer];
-        irisLayer.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(18.5, 18.5, 13, 13)].CGPath;
-        irisLayer.fillColor = THEME_ACCENT.CGColor;
-        [self.floatingBtn.layer addSublayer:irisLayer];
-
-        CAShapeLayer *pupilLayer = [CAShapeLayer layer];
-        pupilLayer.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(22, 22, 6, 6)].CGPath;
-        pupilLayer.fillColor = [UIColor blackColor].CGColor;
-        [self.floatingBtn.layer addSublayer:pupilLayer];
-
-        CAShapeLayer *glintLayer = [CAShapeLayer layer];
-        glintLayer.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(26.5, 20.5, 2.2, 2.2)].CGPath;
-        glintLayer.fillColor = [UIColor whiteColor].CGColor;
-        [self.floatingBtn.layer addSublayer:glintLayer];
-
+        self.floatingBtn.clipsToBounds = YES;
+        [self.floatingBtn setImage:MizzeLogoImage() forState:UIControlStateNormal];
+        self.floatingBtn.imageView.contentMode = UIViewContentModeScaleAspectFill;
         [self.floatingBtn addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
         self.floatingBtn.hidden = NO;
         [self.rootViewController.view addSubview:self.floatingBtn];
         [self.floatingBtn addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleFloatPan:)]];
     }
     return self;
+}
+
+- (UIButton *)chk:(UIView *)p x:(CGFloat)x y:(CGFloat)y w:(CGFloat)w t:(NSString *)t a:(SEL)a {
+    UIButton *row = [UIButton buttonWithType:UIButtonTypeCustom];
+    row.frame = CGRectMake(x, y, w, 36);
+    row.backgroundColor = THEME_CARD;
+    row.layer.cornerRadius = 9;
+    row.layer.borderWidth = 1.0;
+    row.layer.borderColor = THEME_BORDER.CGColor;
+    [row addTarget:self action:a forControlEvents:UIControlEventTouchUpInside];
+    [p addSubview:row];
+
+    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(10, 0, w-54, 36)];
+    l.text = t;
+    l.textColor = THEME_TEXT;
+    l.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
+    l.userInteractionEnabled = NO;
+    l.adjustsFontSizeToFitWidth = YES;
+    [row addSubview:l];
+
+    UIView *pill = [[UIView alloc] initWithFrame:CGRectMake(w-40, 9, 30, 18)];
+    pill.tag = 101;
+    pill.backgroundColor = THEME_FRAME;
+    pill.layer.cornerRadius = 9;
+    pill.userInteractionEnabled = NO;
+    [row addSubview:pill];
+
+    UIView *knob = [[UIView alloc] initWithFrame:CGRectMake(2, 2, 14, 14)];
+    knob.tag = 102;
+    knob.backgroundColor = THEME_MUTED;
+    knob.layer.cornerRadius = 7;
+    knob.userInteractionEnabled = NO;
+    [pill addSubview:knob];
+
+    return row;
+}
+
+- (UISlider *)sliderCard:(UIView *)p x:(CGFloat)x y:(CGFloat)y w:(CGFloat)w title:(NSString *)title min:(float)mn max:(float)mx val:(float)v fmt:(NSString *)fmt valLabel:(UILabel **)outLbl a:(SEL)a {
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(x, y, w, 66)];
+    card.backgroundColor = THEME_CARD;
+    card.layer.cornerRadius = 10;
+    card.layer.borderWidth = 1.0;
+    card.layer.borderColor = THEME_BORDER.CGColor;
+    [p addSubview:card];
+
+    UILabel *tl = [[UILabel alloc] initWithFrame:CGRectMake(10, 6, w-80, 18)];
+    tl.text = title;
+    tl.textColor = THEME_TEXT;
+    tl.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
+    [card addSubview:tl];
+
+    UILabel *vl = [[UILabel alloc] initWithFrame:CGRectMake(w-70, 6, 60, 18)];
+    vl.text = [NSString stringWithFormat:fmt, v];
+    vl.textColor = THEME_ACCENT_HI;
+    vl.font = [UIFont boldSystemFontOfSize:11];
+    vl.textAlignment = NSTextAlignmentRight;
+    [card addSubview:vl];
+    if (outLbl) *outLbl = vl;
+
+    UISlider *s = [[UISlider alloc] initWithFrame:CGRectMake(10, 28, w-20, 30)];
+    s.minimumValue = mn;
+    s.maximumValue = mx;
+    s.value = v;
+    s.minimumTrackTintColor = THEME_ACCENT;
+    s.maximumTrackTintColor = THEME_FRAME;
+    s.thumbTintColor = [UIColor whiteColor];
+    [s addTarget:self action:a forControlEvents:UIControlEventValueChanged];
+    [card addSubview:s];
+    return s;
+}
+
+- (void)setCheck:(UIButton *)b on:(BOOL)o {
+    b.layer.borderColor = (o ? THEME_ACCENT : THEME_BORDER).CGColor;
+    UIView *pill = [b viewWithTag:101];
+    UIView *knob = [pill viewWithTag:102];
+    if (pill && knob) {
+        pill.backgroundColor = o ? THEME_ACCENT : THEME_FRAME;
+        knob.backgroundColor = o ? [UIColor whiteColor] : THEME_MUTED;
+        knob.frame = o ? CGRectMake(14, 2, 14, 14) : CGRectMake(2, 2, 14, 14);
+    }
 }
 
 - (void)tabChanged:(UISegmentedControl *)s {
@@ -401,41 +426,12 @@ static NSDictionary *g_textAttrs20 = nil;
     self.miscView.hidden = (idx != 2);
 }
 
-- (void)fovChanged:(UISlider *)s       { g_fov = s.value; }
-- (void)hsRateChanged:(UISlider *)s    { g_silentHSRate = s.value; }
-- (void)espDistChanged:(UISlider *)s   { g_maxDist = s.value; }
-- (void)speedfireChanged:(UISlider *)s {
-    g_speedfireLevel = s.value;
-    self.speedfireLbl.text = [NSString stringWithFormat:@"Speedfire Level: %.1fx", g_speedfireLevel];
-}
-- (void)speedChanged:(UISlider *)s {
-    g_speedLevel = s.value;
-    self.speedLbl.text = [NSString stringWithFormat:@"Speed Level: %.1fx", g_speedLevel];
-}
+- (void)fovChanged:(UISlider *)s       { g_fov = s.value; self.fovVal.text = [NSString stringWithFormat:@"%.0f", g_fov]; }
+- (void)hsRateChanged:(UISlider *)s    { g_silentHSRate = s.value; self.hsRateVal.text = [NSString stringWithFormat:@"%.0f%%", g_silentHSRate]; }
+- (void)espDistChanged:(UISlider *)s   { g_maxDist = s.value; self.espDistVal.text = [NSString stringWithFormat:@"%.0fm", g_maxDist]; }
+- (void)speedfireChanged:(UISlider *)s { g_speedfireLevel = s.value; self.speedfireLbl.text = [NSString stringWithFormat:@"%.1fx", g_speedfireLevel]; }
+- (void)speedChanged:(UISlider *)s     { g_speedLevel = s.value; self.speedLbl.text = [NSString stringWithFormat:@"%.1fx", g_speedLevel]; }
 - (void)bodyPartChanged:(UISegmentedControl *)s { g_aimBodyPart = (AimBodyPart)s.selectedSegmentIndex; }
-
-- (UIButton *)chk:(UIView *)p x:(CGFloat)x y:(CGFloat)y w:(CGFloat)w t:(NSString *)t a:(SEL)a {
-    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-    b.frame = CGRectMake(x, y, 20, 20);
-    b.backgroundColor = THEME_FRAME;
-    b.layer.cornerRadius = 4;
-    b.layer.borderWidth = 1.0;
-    b.layer.borderColor = THEME_BORDER.CGColor;
-    [b addTarget:self action:a forControlEvents:UIControlEventTouchUpInside];
-    [p addSubview:b];
-    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(x+26, y, w-26, 20)];
-    l.text = t; l.textColor = THEME_TEXT;
-    l.font = [UIFont boldSystemFontOfSize:11];
-    l.userInteractionEnabled = NO;
-    l.adjustsFontSizeToFitWidth = YES;
-    [p addSubview:l];
-    return b;
-}
-
-- (void)setCheck:(UIButton *)b on:(BOOL)o {
-    b.backgroundColor = o ? THEME_ACCENT : THEME_FRAME;
-    b.layer.borderColor = (o ? THEME_ACCENT_HI : THEME_BORDER).CGColor;
-}
 
 - (BOOL)pointInside:(CGPoint)pt withEvent:(UIEvent *)e {
     if (!self.menuView.hidden) {

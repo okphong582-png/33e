@@ -53,6 +53,7 @@
 #define RVA_Player_get_RightForeArmTF          0x5B1B684
 
 #define RVA_Physics_Raycast                    0x696008C
+#define RVA_Physics_Raycast3                   0x8E125E0
 
 #define OFFSET_Player_PlayerID                 0x480
 #define OFFSET_Player_IsClientBot              0x518
