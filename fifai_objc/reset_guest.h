@@ -124,8 +124,8 @@ static inline bool ResetGuestAccountInternal(void) {
     typedef void *(*GetManagerFn)();
     typedef void (*ResetGuestFn)(void *);
 
-    uintptr_t getManagerAddress = base + 0x732F16C;
-    uintptr_t resetGuestAddress = base + 0x7330B70;
+    uintptr_t getManagerAddress = base + 0x7333464;
+    uintptr_t resetGuestAddress = base + 0x7334E68;
 
     void *manager = ((GetManagerFn)getManagerAddress)();
     if (!manager) {

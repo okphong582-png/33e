@@ -1,24 +1,24 @@
 #pragma once
 #include <stdint.h>
 
-#define RVA_Camera_get_main                    0x8D343AC
-#define RVA_Camera_WorldToScreenPoint          0x8D33CB8
-#define RVA_Camera_WorldToViewportPoint        0x8D33D2C
-#define RVA_Camera_get_pixelWidth              0x8D331E4
-#define RVA_Camera_get_pixelHeight             0x8D33234
+#define RVA_Camera_get_main                    0x8D444B8
+#define RVA_Camera_WorldToScreenPoint          0x8D43DC4
+#define RVA_Camera_WorldToViewportPoint        0x8D43E38
+#define RVA_Camera_get_pixelWidth              0x8D432F0
+#define RVA_Camera_get_pixelHeight             0x8D43340
 
-#define RVA_Player_get_CurHP                   0x5B8FB50
-#define RVA_Player_get_MaxHP                   0x5AF1864
-#define RVA_Player_IsDieing                    0x5AFF090
-#define RVA_Player_IsVisible                   0x5B1CF2C
-#define RVA_Player_IsLocalTeammate             0x5B39414
-#define RVA_Player_get_IsSighting              0x5B0B1D4
-#define RVA_Player_IsFiring                    0x5B011A8
-#define RVA_Player_get_NickName                0x5B1180C
-#define RVA_Player_SetAimRotation              0x5B180F8
-#define RVA_Player_get_HeadCollider            0x5B160C0
-#define RVA_Player_GetActiveWeapon             0x5AF51B0
-#define RVA_Entity_IsDead                      0x5DE3150
+#define RVA_Player_get_CurHP                   0x5B93E38
+#define RVA_Player_get_MaxHP                   0x5AF5B4C
+#define RVA_Player_IsDieing                    0x5B03378
+#define RVA_Player_IsVisible                   0x5B21214
+#define RVA_Player_IsLocalTeammate             0x5B3D6FC
+#define RVA_Player_get_IsSighting              0x5B0F4BC
+#define RVA_Player_IsFiring                    0x5B05490
+#define RVA_Player_get_NickName                0x5B15AF4
+#define RVA_Player_SetAimRotation              0x5B1C3E0
+#define RVA_Player_get_HeadCollider            0x5B1A3A8
+#define RVA_Player_GetActiveWeapon             0x5AF9498
+#define RVA_Entity_IsDead                      0x5DE7440
 #define RVA_Player_TakeDamage_Void             0x5B92280
 #define RVA_Player_TakeDamage_V2               0x5B923DC
 #define RVA_PlayerNetwork_TakeDamage           0x5F81390
@@ -27,13 +27,13 @@
 #define RVA_GameFacade_CurrentMatch            0x5DB7F50
 #define RVA_UIHudDetector_GetLocalPlayer       0x34CE240
 
-#define RVA_Component_get_transform            0x8D8A914
-#define RVA_Component_get_gameObject           0x8D8A964
-#define RVA_Transform_get_position             0x8D99E30
-#define RVA_Transform_get_position_Injected    0x8D99E94
-#define RVA_Transform_get_forward              0x8D9A750
+#define RVA_Component_get_transform            0x8D9AA20
+#define RVA_Component_get_gameObject           0x8D9AA70
+#define RVA_Transform_get_position             0x8DA9F3C
+#define RVA_Transform_get_position_Injected    0x8DA9FA0
+#define RVA_Transform_get_forward              0x8DAA85C
 
-#define RVA_Player_GetHeadTF                   0x5BB1A48
+#define RVA_Player_GetHeadTF                   0x5BB5D34
 #define RVA_Player_GetHipTF                    0x5BB5EE4
 #define RVA_Player_GetLeftAnkleTF              0x5BB632C
 #define RVA_Player_GetRightAnkleTF             0x5BB6438
