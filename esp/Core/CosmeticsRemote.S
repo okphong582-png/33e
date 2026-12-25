@@ -6883,5 +6883,6 @@ l_.str.135:                             ; @.str.135
 l_.str.136:                             ; @.str.136
 	.asciz	"Contains"
 
+.text
 .space 32768-(.-_CosmeticsRemoteStart),0
 _CosmeticsRemoteEnd:
