@@ -14,6 +14,8 @@
 #define RVA_Player_IsLocalTeammate             0x5B3D6FC
 #define RVA_Player_get_IsSighting              0x5B0F4BC
 #define RVA_Player_IsFiring                    0x5B05490
+#define RVA_Player_IsLocalPlayer               0x5ADA6F0
+#define RVA_Player_IsCrouching                 0x5AF7ACC
 #define RVA_Player_get_NickName                0x5B15AF4
 #define RVA_Player_SetAimRotation              0x5B1C3E0
 #define RVA_Player_get_HeadCollider            0x5B1A3A8
@@ -25,6 +27,12 @@
 #define RVA_PlayerNetwork_StartFiring          0x5F82510
 #define RVA_MatchGame_CanTakeDamage            0x5F11350
 #define RVA_GameFacade_CurrentMatch            0x5DB7F50
+#define RVA_Match_GetLocalPlayer               0x5E5B124
+#define OFFSET_Match_LocalPlayer               0xD8
+#define OFFSET_Match_PlayersDict1              0x128
+#define OFFSET_Match_PlayersDict2              0x130
+#define OFFSET_Match_PlayersList1              0x158
+#define OFFSET_Match_PlayersList2              0x160
 #define RVA_UIHudDetector_GetLocalPlayer       0x34CE240
 
 #define RVA_Component_get_transform            0x8D9AA20

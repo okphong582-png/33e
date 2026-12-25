@@ -2,13 +2,13 @@
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
 
-#define THEME_ACCENT        [UIColor colorWithRed:60.0/255.0  green:110.0/255.0 blue:210.0/255.0 alpha:1.0]
-#define THEME_ACCENT_HI     [UIColor colorWithRed:85.0/255.0  green:140.0/255.0 blue:240.0/255.0 alpha:1.0]
-#define THEME_BG            [UIColor colorWithRed:255.0/255.0 green:255.0/255.0 blue:255.0/255.0 alpha:0.97]
-#define THEME_PANEL         [UIColor colorWithRed:250.0/255.0 green:250.0/255.0 blue:252.0/255.0 alpha:1.0]
-#define THEME_TEXT          [UIColor colorWithRed:30.0/255.0  green:30.0/255.0  blue:40.0/255.0  alpha:1.0]
-#define THEME_BORDER        [UIColor colorWithRed:200.0/255.0 green:200.0/255.0 blue:210.0/255.0 alpha:1.0]
-#define THEME_FRAME         [UIColor colorWithRed:238.0/255.0 green:238.0/255.0 blue:242.0/255.0 alpha:1.0]
+#define THEME_ACCENT        [UIColor colorWithRed:220.0/255.0 green:45.0/255.0  blue:65.0/255.0  alpha:1.0]
+#define THEME_ACCENT_HI     [UIColor colorWithRed:255.0/255.0 green:75.0/255.0  blue:95.0/255.0  alpha:1.0]
+#define THEME_BG            [UIColor colorWithRed:12.0/255.0  green:12.0/255.0  blue:15.0/255.0  alpha:0.96]
+#define THEME_PANEL         [UIColor colorWithRed:20.0/255.0  green:20.0/255.0  blue:25.0/255.0  alpha:1.0]
+#define THEME_TEXT          [UIColor colorWithRed:238.0/255.0 green:238.0/255.0 blue:244.0/255.0 alpha:1.0]
+#define THEME_BORDER        [UIColor colorWithRed:58.0/255.0  green:58.0/255.0  blue:70.0/255.0  alpha:1.0]
+#define THEME_FRAME         [UIColor colorWithRed:30.0/255.0  green:30.0/255.0  blue:38.0/255.0  alpha:1.0]
 
 static NSDictionary *g_textAttrs7 = nil;
 static NSDictionary *g_textAttrs20 = nil;
@@ -350,17 +350,42 @@ static NSDictionary *g_textAttrs20 = nil;
 
         self.floatingBtn = [UIButton buttonWithType:UIButtonTypeCustom];
         self.floatingBtn.frame = CGRectMake(sw-64, 100, 50, 50);
-        self.floatingBtn.backgroundColor = THEME_BG;
+        self.floatingBtn.backgroundColor = [UIColor colorWithRed:10.0/255.0 green:10.0/255.0 blue:13.0/255.0 alpha:0.96];
         self.floatingBtn.layer.cornerRadius = 25;
-        self.floatingBtn.layer.borderWidth = 2.0;
+        self.floatingBtn.layer.borderWidth = 1.8;
         self.floatingBtn.layer.borderColor = THEME_ACCENT.CGColor;
-        self.floatingBtn.layer.shadowColor = THEME_ACCENT.CGColor;
-        self.floatingBtn.layer.shadowOpacity = 0.65;
+        self.floatingBtn.layer.shadowColor = [UIColor blackColor].CGColor;
+        self.floatingBtn.layer.shadowOpacity = 0.75;
         self.floatingBtn.layer.shadowRadius = 7;
         self.floatingBtn.layer.shadowOffset = CGSizeZero;
-        [self.floatingBtn setTitle:@"MIZZE" forState:UIControlStateNormal];
-        self.floatingBtn.titleLabel.font = [UIFont boldSystemFontOfSize:10.5];
-        [self.floatingBtn setTitleColor:THEME_ACCENT forState:UIControlStateNormal];
+
+        UIBezierPath *eyeOutline = [UIBezierPath bezierPath];
+        [eyeOutline moveToPoint:CGPointMake(9, 25)];
+        [eyeOutline addQuadCurveToPoint:CGPointMake(41, 25) controlPoint:CGPointMake(25, 11)];
+        [eyeOutline addQuadCurveToPoint:CGPointMake(9, 25) controlPoint:CGPointMake(25, 39)];
+        [eyeOutline closePath];
+        CAShapeLayer *eyeLayer = [CAShapeLayer layer];
+        eyeLayer.path = eyeOutline.CGPath;
+        eyeLayer.fillColor = [UIColor colorWithWhite:0.08 alpha:1.0].CGColor;
+        eyeLayer.strokeColor = [UIColor colorWithWhite:0.92 alpha:1.0].CGColor;
+        eyeLayer.lineWidth = 1.8;
+        [self.floatingBtn.layer addSublayer:eyeLayer];
+
+        CAShapeLayer *irisLayer = [CAShapeLayer layer];
+        irisLayer.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(18.5, 18.5, 13, 13)].CGPath;
+        irisLayer.fillColor = THEME_ACCENT.CGColor;
+        [self.floatingBtn.layer addSublayer:irisLayer];
+
+        CAShapeLayer *pupilLayer = [CAShapeLayer layer];
+        pupilLayer.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(22, 22, 6, 6)].CGPath;
+        pupilLayer.fillColor = [UIColor blackColor].CGColor;
+        [self.floatingBtn.layer addSublayer:pupilLayer];
+
+        CAShapeLayer *glintLayer = [CAShapeLayer layer];
+        glintLayer.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(26.5, 20.5, 2.2, 2.2)].CGPath;
+        glintLayer.fillColor = [UIColor whiteColor].CGColor;
+        [self.floatingBtn.layer addSublayer:glintLayer];
+
         [self.floatingBtn addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
         self.floatingBtn.hidden = NO;
         [self.rootViewController.view addSubview:self.floatingBtn];

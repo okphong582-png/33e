@@ -81,21 +81,34 @@ static F_il2cpp_thread_attach p_thread_attach = NULL;
 
 typedef void* (*T_getTransform)(void*);
 typedef Vec3  (*T_getPos)(void*);
-typedef void* (*T_camMain)();
+typedef void* (*T_camMain)(void);
+typedef void* (*T_currentMatch)(void);
+typedef void* (*T_getLocalPlayer)(void*);
 typedef Vec3  (*T_w2s)(void*, Vec3);
 typedef int   (*T_getInt)(void*);
 typedef bool  (*T_isBool)(void*);
+typedef bool  (*T_isBoolArg)(void*, bool);
+typedef void* (*T_getPtr)(void*);
 typedef void* (*T_getCollider)(void*);
 
 static T_getTransform pGetTransform = NULL;
 static T_getPos  pPos = NULL;
 static T_camMain pCam = NULL;
+static T_currentMatch pCurrentMatch = NULL;
+static T_getLocalPlayer pGetLocalPlayer = NULL;
 static T_w2s     pW2S = NULL;
 static T_getInt  pGetW = NULL;
 static T_getInt  pGetH = NULL;
+static T_getInt  pGetCurHP = NULL;
+static T_getInt  pGetMaxHP = NULL;
 static T_isBool  pIsDieing = NULL;
 static T_isBool  pIsDead = NULL;
 static T_isBool  pIsVisible = NULL;
+static T_isBool  pIsLocalPlayer = NULL;
+static T_isBool  pIsCrouching = NULL;
+static T_isBoolArg pIsTeammate = NULL;
+static T_getPtr  pGetNickName = NULL;
+static T_getPtr  pGetHeadTF = NULL;
 static T_getCollider pGetHeadCollider = NULL;
 static T_getCollider pGetGameObject = NULL;
 
@@ -162,17 +175,26 @@ static void load_il2cpp() {
 static void resolveFns() {
     if (!g_base || pCam) return;
     pCam             = (T_camMain)(g_base + RVA_Camera_get_main);
+    pCurrentMatch    = (T_currentMatch)(g_base + RVA_GameFacade_CurrentMatch);
+    pGetLocalPlayer  = (T_getLocalPlayer)(g_base + RVA_Match_GetLocalPlayer);
     pW2S             = (T_w2s)(g_base + RVA_Camera_WorldToScreenPoint);
     pGetW            = (T_getInt)(g_base + RVA_Camera_get_pixelWidth);
     pGetH            = (T_getInt)(g_base + RVA_Camera_get_pixelHeight);
     pGetTransform    = (T_getTransform)(g_base + RVA_Component_get_transform);
     pPos             = (T_getPos)(g_base + RVA_Transform_get_position);
+    pGetCurHP        = (T_getInt)(g_base + RVA_Player_get_CurHP);
+    pGetMaxHP        = (T_getInt)(g_base + RVA_Player_get_MaxHP);
     pIsDieing        = (T_isBool)(g_base + RVA_Player_IsDieing);
     pIsDead          = (T_isBool)(g_base + RVA_Entity_IsDead);
     pIsVisible       = (T_isBool)(g_base + RVA_Player_IsVisible);
+    pIsLocalPlayer   = (T_isBool)(g_base + RVA_Player_IsLocalPlayer);
+    pIsCrouching     = (T_isBool)(g_base + RVA_Player_IsCrouching);
+    pIsTeammate      = (T_isBoolArg)(g_base + RVA_Player_IsLocalTeammate);
+    pGetNickName     = (T_getPtr)(g_base + RVA_Player_get_NickName);
+    pGetHeadTF       = (T_getPtr)(g_base + RVA_Player_GetHeadTF);
     pGetHeadCollider = (T_getCollider)(g_base + RVA_Player_get_HeadCollider);
     pGetGameObject   = (T_getCollider)(g_base + RVA_Component_get_gameObject);
-    load_il2cpp();
+    g_classesCached  = YES;
 }
 
 static void cacheClasses() {
@@ -305,12 +327,11 @@ static void ApplySilentAimRaw(uintptr_t hitObj, uintptr_t targetPlayer, Vec3 tar
 static Vec3 GetLiveAimWorld(uintptr_t player, int bodyPart) {
     Vec3 result = {0,0,0};
     if (!g_inMatch || !g_localAlive || !IsValidPtr(player)) return result;
-    if (!g_headMtd || !pGetTransform || !pPos || !p_runtime_invoke) return result;
+    if (!pGetHeadTF || !pGetTransform || !pPos) return result;
     if (!IsUnityObjectAliveFast((void*)player)) return result;
 
-    void* excH = NULL;
-    void* retH = p_runtime_invoke(g_headMtd, (void*)player, NULL, &excH);
-    if (excH || !IsUnityObjectAliveFast(retH)) return result;
+    void* retH = pGetHeadTF((void*)player);
+    if (!IsUnityObjectAliveFast(retH)) return result;
 
     void* headTrans = pGetTransform(retH);
     if (!IsValidPtr((uintptr_t)headTrans)) return result;
@@ -473,12 +494,8 @@ void StartSilentAimThread(void) {
 }
 
 static BOOL isPlayerSittingOrLying(void* player, Vec3 footWS, Vec3 headWS) {
-    if (p_runtime_invoke && IsUnityObjectAliveFast(player)) {
-        for (int i = 0; i < g_sitMethodCount; i++) {
-            void* exc = NULL;
-            void* ret = p_runtime_invoke(g_sitMethods[i], player, NULL, &exc);
-            if (!exc && IsValidPtr((uintptr_t)ret) && *(bool*)((uintptr_t)ret + 0x10)) return YES;
-        }
+    if (pIsCrouching && IsUnityObjectAliveFast(player)) {
+        if (pIsCrouching(player)) return YES;
     }
     float hf = headWS.y - footWS.y;
     if (hf > 0.1f && hf < 1.2f) return YES;
@@ -578,14 +595,7 @@ static void pollTick(void) {
             g_silentActive = NO; g_silentTargetValid = NO;
             return;
         }
-        if (!g_base || !pCam) { enterRecovery(15); return; }
-        if (!g_classesCached) {
-            NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-            if (now - g_lastClassAttempt < 2.0) { clearTargets(); return; }
-            g_lastClassAttempt = now;
-            cacheClasses();
-            if (!g_classesCached) { clearTargets(); return; }
-        }
+        if (!g_base || !pCam || !pCurrentMatch) { enterRecovery(15); return; }
         void* cam = pCam();
         if (!IsUnityObjectAliveFast(cam)) { enterRecovery(25); return; }
         if (g_lastCam != NULL && g_lastCam != cam) { enterRecovery(20); return; }
@@ -604,35 +614,62 @@ static void pollTick(void) {
         Vec3 camPos = pPos(camTrans);
         if (!IsValidVec3(camPos)) { enterRecovery(20); return; }
 
-        if (p_domain_get && p_thread_attach && !g_threadAttached) {
-            void* d = p_domain_get();
-            if (IsValidPtr((uintptr_t)d)) { p_thread_attach(d); g_threadAttached = YES; }
-        }
-
         NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
 
-        void* params[1] = { g_npTypeObj };
-        void* exc = NULL;
-        void* arr = p_runtime_invoke(g_findMethod, NULL, params, &exc);
-        if (exc || !IsValidPtr((uintptr_t)arr)) { enterRecovery(25); return; }
+        void* match = pCurrentMatch();
+        if (!IsValidPtr((uintptr_t)match)) { enterRecovery(25); return; }
 
-        uintptr_t len = *(uintptr_t*)((uintptr_t)arr + 0x18);
-        if (len == 0 || len > 180) { enterRecovery(30); return; }
-        void** data = (void**)((uintptr_t)arr + 0x20);
+        void* playerBuf[180];
+        uintptr_t len = 0;
 
-        uintptr_t localPlayerPtr = 0;
-        if (IsValidPtr(g_lastLocalPlayer) && IsUnityObjectAliveFast((void*)g_lastLocalPlayer)) {
-            for (uintptr_t j = 0; j < len; j++) {
-                if ((uintptr_t)data[j] == g_lastLocalPlayer) { localPlayerPtr = g_lastLocalPlayer; break; }
+        uintptr_t listOffsets[2] = { OFFSET_Match_PlayersList1, OFFSET_Match_PlayersList2 };
+        for (int li = 0; li < 2 && len == 0; li++) {
+            uintptr_t listPtr = *(uintptr_t*)((uintptr_t)match + listOffsets[li]);
+            if (!IsValidPtr(listPtr)) continue;
+            uintptr_t items = *(uintptr_t*)(listPtr + 0x10);
+            int32_t size = *(int32_t*)(listPtr + 0x18);
+            if (IsValidPtr(items) && size > 0 && size <= 180) {
+                void** arrItems = (void**)(items + 0x20);
+                for (int32_t k = 0; k < size; k++) {
+                    if (IsUnityObjectAliveFast(arrItems[k])) playerBuf[len++] = arrItems[k];
+                }
             }
         }
-        if (!localPlayerPtr && g_isLocalMtd) {
+        if (len == 0) {
+            uintptr_t dictOffsets[2] = { OFFSET_Match_PlayersDict1, OFFSET_Match_PlayersDict2 };
+            for (int di = 0; di < 2 && len == 0; di++) {
+                uintptr_t dictPtr = *(uintptr_t*)((uintptr_t)match + dictOffsets[di]);
+                if (!IsValidPtr(dictPtr)) continue;
+                uintptr_t entries = *(uintptr_t*)(dictPtr + 0x18);
+                int32_t count = *(int32_t*)(dictPtr + 0x20);
+                if (IsValidPtr(entries) && count > 0 && count <= 180) {
+                    for (int32_t k = 0; k < count && len < 180; k++) {
+                        uintptr_t e = entries + 0x20 + (uintptr_t)k * 24;
+                        int32_t hashCode = *(int32_t*)(e + 0x0);
+                        if (hashCode >= 0) {
+                            void* val = *(void**)(e + 0x10);
+                            if (IsUnityObjectAliveFast(val)) playerBuf[len++] = val;
+                        }
+                    }
+                }
+            }
+        }
+        if (len == 0) { enterRecovery(30); return; }
+        void** data = playerBuf;
+
+        uintptr_t localPlayerPtr = 0;
+        if (pGetLocalPlayer) {
+            void* lp = pGetLocalPlayer(match);
+            if (IsUnityObjectAliveFast(lp)) localPlayerPtr = (uintptr_t)lp;
+        }
+        if (!localPlayerPtr) {
+            uintptr_t lpRaw = *(uintptr_t*)((uintptr_t)match + OFFSET_Match_LocalPlayer);
+            if (IsUnityObjectAliveFast((void*)lpRaw)) localPlayerPtr = lpRaw;
+        }
+        if (!localPlayerPtr && pIsLocalPlayer) {
             for (uintptr_t j = 0; j < len; j++) {
                 void* player = data[j];
-                if (!IsUnityObjectAliveFast(player)) continue;
-                void* excL = NULL;
-                void* retL = p_runtime_invoke(g_isLocalMtd, player, NULL, &excL);
-                if (!excL && IsValidPtr((uintptr_t)retL) && *(bool*)((uintptr_t)retL + 0x10)) {
+                if (IsUnityObjectAliveFast(player) && pIsLocalPlayer(player)) {
                     localPlayerPtr = (uintptr_t)player;
                     break;
                 }
@@ -694,32 +731,20 @@ static void pollTick(void) {
             ESPTarget *t = prevTargets[key];
             if (!t) { t = [[ESPTarget alloc] init]; t.teamCached = NO; }
 
-            if (!t.teamCached && g_isTeamMtd) {
-                bool arg = false;
-                void* params[1] = { &arg };
-                void* excT = NULL;
-                void* retT = p_runtime_invoke(g_isTeamMtd, player, params, &excT);
-                if (!excT && IsValidPtr((uintptr_t)retT)) {
-                    t.isTeammate = *(bool*)((uintptr_t)retT + 0x10);
-                    t.teamCached = YES;
-                }
+            if (!t.teamCached && pIsTeammate) {
+                t.isTeammate = pIsTeammate(player, false) ? YES : NO;
+                t.teamCached = YES;
             }
             if (t.isTeammate) continue;
 
             int hp = t.cachedHp;
             if (now - t.hpLastPoll > 0.25 || hp <= 0) {
-                if (g_hpMtd) {
-                    void* excH = NULL;
-                    void* retH = p_runtime_invoke(g_hpMtd, player, NULL, &excH);
-                    if (!excH && IsValidPtr((uintptr_t)retH)) hp = *(int*)((uintptr_t)retH + 0x10);
-                }
+                if (pGetCurHP) hp = pGetCurHP(player);
                 t.hpLastPoll = now;
             }
             int maxHp = t.cachedMaxHp;
-            if (maxHp <= 0 && g_maxHpMtd) {
-                void* excM = NULL;
-                void* retM = p_runtime_invoke(g_maxHpMtd, player, NULL, &excM);
-                if (!excM && IsValidPtr((uintptr_t)retM)) maxHp = *(int*)((uintptr_t)retM + 0x10);
+            if (maxHp <= 0 && pGetMaxHP) {
+                maxHp = pGetMaxHP(player);
                 if (maxHp > 0 && maxHp < 100000) t.cachedMaxHp = maxHp;
             }
             if (maxHp <= 0 || maxHp > 100000) maxHp = 100;
@@ -733,14 +758,12 @@ static void pollTick(void) {
             char tName[64] = {0};
             if (t.name.length > 0) strncpy(tName, [t.name UTF8String], 63);
             else {
-                if (g_nickMtd) {
-                    void* excN = NULL;
-                    void* retN = p_runtime_invoke(g_nickMtd, player, NULL, &excN);
-                    if (!excN && IsValidPtr((uintptr_t)retN)) u16to8(retN, tName, 64);
+                if (pGetNickName) {
+                    void* retN = pGetNickName(player);
+                    if (IsValidPtr((uintptr_t)retN)) u16to8(retN, tName, 64);
                 }
                 if (tName[0] == 0) {
-                    if (isBot) strcpy(tName, "Bot");
-                    else continue;
+                    strcpy(tName, isBot ? "Bot" : "Player");
                 }
             }
 
@@ -755,10 +778,9 @@ static void pollTick(void) {
                 headWS = t.cachedHeadWS;
                 headFresh = YES;
             }
-            if (!headFresh && g_headMtd) {
-                void* excHH = NULL;
-                void* retHH = p_runtime_invoke(g_headMtd, player, NULL, &excHH);
-                if (!excHH && IsUnityObjectAliveFast(retHH)) {
+            if (!headFresh && pGetHeadTF) {
+                void* retHH = pGetHeadTF(player);
+                if (IsUnityObjectAliveFast(retHH)) {
                     void* headTrans = pGetTransform(retHH);
                     if (IsValidPtr((uintptr_t)headTrans)) {
                         Vec3 hw = pPos(headTrans);
