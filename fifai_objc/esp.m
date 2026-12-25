@@ -428,7 +428,7 @@ static void* silentThreadFunc(void* arg) {
         @autoreleasepool {
             @try {
                 if (!g_isActivated || !g_inMatch || !g_localAlive ||
-                    ((!g_silentAim || !g_silentActive || !g_silentTargetValid) && !g_straightBullet)) {
+                    (((!g_silentAim && !g_aimHead && !g_aimNeck) || !g_silentActive || !g_silentTargetValid) && !g_straightBullet)) {
                     lastHitObj = 0;
                     lastBulletOrigin = (Vec3){0,0,0};
                     lastCachedHitObj = 0;
@@ -456,7 +456,7 @@ static void* silentThreadFunc(void* arg) {
                 }
                 if (!ho) { usleep(300); continue; }
 
-                if ((!g_silentAim || !g_silentActive || !g_silentTargetValid) && g_straightBullet && g_camFwdValid) {
+                if (((!g_silentAim && !g_aimHead && !g_aimNeck) || !g_silentActive || !g_silentTargetValid) && g_straightBullet && g_camFwdValid) {
                     Vec3 origDir = {0,0,0};
                     if (SafeRead(ho + OFFSET_HitObject_RayDir, &origDir, sizeof(origDir))) {
                         float olen = V3_Len(origDir);
@@ -484,7 +484,7 @@ static void* silentThreadFunc(void* arg) {
                 if (bulletChanged) {
                     lastHitObj = ho;
                     lastBulletOrigin = bo;
-                    shotBodyPart = RollSilentBodyPart(g_silentBodyPart);
+                    shotBodyPart = (g_aimHead ? AimBodyPartHead : (g_aimNeck ? AimBodyPartNeck : RollSilentBodyPart(g_silentBodyPart)));
 
                     Vec3 fresh = GetLiveAimWorld(targetPawn, shotBodyPart);
                     if (fresh.x != 0 || fresh.y != 0 || fresh.z != 0) {
@@ -965,32 +965,18 @@ static void pollTick(void) {
         }
 
         if (g_isActivated && closestEnemy && localPlayerPtr && g_inMatch && g_localAlive && g_recoveryFrames == 0) {
-            if ((g_aimHead || g_aimNeck) && pLookRotation && pSetAimRotation) {
-                BOOL firingOrAim = NO;
-                if (pIsFiring && pIsFiring((void*)localPlayerPtr)) firingOrAim = YES;
-                if (pIsSighting && pIsSighting((void*)localPlayerPtr)) firingOrAim = YES;
-                if (firingOrAim) {
-                    Vec3 lockTarget = closestAimWorld;
-                    if (g_aimHead) lockTarget.y = closestAimWorld.y - BodyPartOffsetY((int)g_aimBodyPart) + 0.03f;
-                    else if (g_aimNeck) lockTarget.y = closestAimWorld.y - BodyPartOffsetY((int)g_aimBodyPart) - 0.18f;
-                    Vec3 adir = V3_Sub(lockTarget, camPos);
-                    float alen = V3_Len(adir);
-                    if (alen > 0.1f && isfinite(alen)) {
-                        adir.x /= alen; adir.y /= alen; adir.z /= alen;
-                        Quat q = pLookRotation(adir);
-                        pSetAimRotation((void*)localPlayerPtr, q, true);
-                    }
-                }
-            }
-            if (g_silentAim || g_straightBullet) {
+            if (g_silentAim || g_aimHead || g_aimNeck || g_straightBullet) {
                 StartSilentAimThread();
                 g_silentMyPawn = localPlayerPtr;
-                if (g_silentAim) {
+                if (g_silentAim || g_aimHead || g_aimNeck) {
+                    int usePart = g_aimHead ? AimBodyPartHead : (g_aimNeck ? AimBodyPartNeck : (int)g_aimBodyPart);
+                    Vec3 boneTarget = closestAimWorld;
+                    boneTarget.y = closestAimWorld.y - BodyPartOffsetY((int)g_aimBodyPart) + BodyPartOffsetY(usePart);
                     g_silentTargetPawn = (uintptr_t)closestEnemy;
-                    g_silentBodyPart = (int)g_aimBodyPart;
-                    g_silentTargetX = closestAimWorld.x;
-                    g_silentTargetY = closestAimWorld.y;
-                    g_silentTargetZ = closestAimWorld.z;
+                    g_silentBodyPart = usePart;
+                    g_silentTargetX = boneTarget.x;
+                    g_silentTargetY = boneTarget.y;
+                    g_silentTargetZ = boneTarget.z;
                     g_silentTargetValid = YES;
                     g_silentActive = YES;
                 } else {
