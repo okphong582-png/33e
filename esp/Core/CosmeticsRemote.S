@@ -6884,5 +6884,5 @@ l_.str.136:                             ; @.str.136
 	.asciz	"Contains"
 
 .section __TEXT,__cosmetics,regular,pure_instructions
-.space 32768-(.-_CosmeticsRemoteStart),0
+.p2align 15, 0
 _CosmeticsRemoteEnd:
