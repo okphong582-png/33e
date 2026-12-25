@@ -18,6 +18,9 @@
 #define RVA_Player_IsCrouching                 0x5AF7ACC
 #define RVA_Player_get_NickName                0x5B15AF4
 #define RVA_Player_SetAimRotation              0x5B1C3E0
+#define RVA_Player_GetAimRotation              0x5B09A1C
+#define RVA_Quaternion_LookRotation            0x8D8F3A4
+#define RVA_Quaternion_Slerp                   0x8D8EC90
 #define RVA_Player_get_HeadCollider            0x5B1A3A8
 #define RVA_Player_GetActiveWeapon             0x5AF9498
 #define RVA_Entity_IsDead                      0x5DE7440

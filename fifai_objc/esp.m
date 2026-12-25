@@ -90,6 +90,10 @@ typedef bool  (*T_raycast3)(Vec3, Vec3, float);
 typedef bool  (*T_raycast4)(Vec3, Vec3, float, int);
 typedef void* (*T_objGetType)(void*);
 typedef void* (*T_findObjects)(void*);
+typedef Quat  (*T_getAimRot)(void*);
+typedef Quat  (*T_lookRot)(Vec3);
+typedef Quat  (*T_quatSlerp)(Quat, Quat, float);
+typedef void  (*T_setAimRot)(void*, Quat, bool);
 typedef int   (*T_getInt)(void*);
 typedef bool  (*T_isBool)(void*);
 typedef bool  (*T_isBoolArg)(void*, bool);
@@ -106,6 +110,12 @@ static T_raycast3 pRaycast3 = NULL;
 static T_raycast4 pRaycast4 = NULL;
 static T_objGetType pObjectGetType = NULL;
 static T_findObjects pFindObjectsOfType = NULL;
+static T_getAimRot pGetAimRotation = NULL;
+static T_lookRot pLookRotation = NULL;
+static T_quatSlerp pQuatSlerp = NULL;
+static T_setAimRot pSetAimRotation = NULL;
+static T_isBool pIsFiring = NULL;
+static T_isBool pIsSighting = NULL;
 static T_getPos pTransformForward = NULL;
 static void* g_playerTypeObj = NULL;
 static void* g_cachedPlayers[180] = {0};
@@ -199,6 +209,12 @@ static void resolveFns() {
     pRaycast4        = (T_raycast4)(g_base + RVA_Physics_Raycast4);
     pObjectGetType   = (T_objGetType)(g_base + RVA_Object_GetType);
     pFindObjectsOfType = (T_findObjects)(g_base + RVA_UnityObject_FindObjectsOfType);
+    pGetAimRotation  = (T_getAimRot)(g_base + RVA_Player_GetAimRotation);
+    pLookRotation    = (T_lookRot)(g_base + RVA_Quaternion_LookRotation);
+    pQuatSlerp       = (T_quatSlerp)(g_base + RVA_Quaternion_Slerp);
+    pSetAimRotation  = (T_setAimRot)(g_base + RVA_Player_SetAimRotation);
+    pIsFiring        = (T_isBool)(g_base + RVA_Player_IsFiring);
+    pIsSighting      = (T_isBool)(g_base + RVA_Player_get_IsSighting);
     pTransformForward = (T_getPos)(g_base + RVA_Transform_get_forward);
     pGetW            = (T_getInt)(g_base + RVA_Camera_get_pixelWidth);
     pGetH            = (T_getInt)(g_base + RVA_Camera_get_pixelHeight);
@@ -418,7 +434,7 @@ static void* silentThreadFunc(void* arg) {
         @autoreleasepool {
             @try {
                 if (!g_isActivated || !g_inMatch || !g_localAlive ||
-                    (((!g_silentAim && !g_aimHead && !g_aimNeck) || !g_silentActive || !g_silentTargetValid) && !g_straightBullet)) {
+                    ((!g_silentAim || !g_silentActive || !g_silentTargetValid) && !g_straightBullet)) {
                     lastHitObj = 0;
                     lastBulletOrigin = (Vec3){0,0,0};
                     lastCachedHitObj = 0;
@@ -446,7 +462,7 @@ static void* silentThreadFunc(void* arg) {
                 }
                 if (!ho) { usleep(300); continue; }
 
-                if (((!g_silentAim && !g_aimHead && !g_aimNeck) || !g_silentActive || !g_silentTargetValid) && g_straightBullet && g_camFwdValid) {
+                if ((!g_silentAim || !g_silentActive || !g_silentTargetValid) && g_straightBullet && g_camFwdValid) {
                     Vec3 origDir = {0,0,0};
                     if (SafeRead(ho + OFFSET_HitObject_RayDir, &origDir, sizeof(origDir))) {
                         float olen = V3_Len(origDir);
@@ -474,7 +490,7 @@ static void* silentThreadFunc(void* arg) {
                 if (bulletChanged) {
                     lastHitObj = ho;
                     lastBulletOrigin = bo;
-                    shotBodyPart = (g_aimHead ? AimBodyPartHead : (g_aimNeck ? AimBodyPartNeck : RollSilentBodyPart(g_silentBodyPart)));
+                    shotBodyPart = RollSilentBodyPart(g_silentBodyPart);
 
                     Vec3 fresh = GetLiveAimWorld(targetPawn, shotBodyPart);
                     if (fresh.x != 0 || fresh.y != 0 || fresh.z != 0) {
@@ -969,18 +985,37 @@ static void pollTick(void) {
         }
 
         if (g_isActivated && closestEnemy && localPlayerPtr && g_inMatch && g_localAlive && g_recoveryFrames == 0) {
-            if (g_silentAim || g_aimHead || g_aimNeck || g_straightBullet) {
-                StartSilentAimThread();
-                g_silentMyPawn = localPlayerPtr;
-                if (g_silentAim || g_aimHead || g_aimNeck) {
-                    int usePart = g_aimHead ? AimBodyPartHead : (g_aimNeck ? AimBodyPartNeck : (int)g_aimBodyPart);
+            if ((g_aimHead || g_aimNeck) && pLookRotation && pSetAimRotation) {
+                BOOL firingOrAim = NO;
+                if (pIsFiring && pIsFiring((void*)localPlayerPtr)) firingOrAim = YES;
+                if (pIsSighting && pIsSighting((void*)localPlayerPtr)) firingOrAim = YES;
+                if (firingOrAim) {
+                    int usePart = g_aimHead ? AimBodyPartHead : AimBodyPartNeck;
                     Vec3 boneTarget = closestAimWorld;
                     boneTarget.y = closestAimWorld.y - BodyPartOffsetY((int)g_aimBodyPart) + BodyPartOffsetY(usePart);
+                    Vec3 adir = V3_Sub(boneTarget, camPos);
+                    float alen = V3_Len(adir);
+                    if (alen > 0.1f && isfinite(alen)) {
+                        adir.x /= alen; adir.y /= alen; adir.z /= alen;
+                        Quat targetRot = pLookRotation(adir);
+                        Quat finalRot = targetRot;
+                        if (pGetAimRotation && pQuatSlerp) {
+                            Quat curRot = pGetAimRotation((void*)localPlayerPtr);
+                            finalRot = pQuatSlerp(curRot, targetRot, 0.35f);
+                        }
+                        pSetAimRotation((void*)localPlayerPtr, finalRot, true);
+                    }
+                }
+            }
+            if (g_silentAim || g_straightBullet) {
+                StartSilentAimThread();
+                g_silentMyPawn = localPlayerPtr;
+                if (g_silentAim) {
                     g_silentTargetPawn = (uintptr_t)closestEnemy;
-                    g_silentBodyPart = usePart;
-                    g_silentTargetX = boneTarget.x;
-                    g_silentTargetY = boneTarget.y;
-                    g_silentTargetZ = boneTarget.z;
+                    g_silentBodyPart = (int)g_aimBodyPart;
+                    g_silentTargetX = closestAimWorld.x;
+                    g_silentTargetY = closestAimWorld.y;
+                    g_silentTargetZ = closestAimWorld.z;
                     g_silentTargetValid = YES;
                     g_silentActive = YES;
                 } else {

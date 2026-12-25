@@ -472,13 +472,11 @@ static NSDictionary *g_textAttrs20 = nil;
     g_aimHead = !g_aimHead;
     if (g_aimHead && g_aimNeck) { g_aimNeck = NO; [self setCheck:self.aimNeckBtn on:NO]; }
     [self setCheck:self.aimHeadBtn on:g_aimHead];
-    if (g_aimHead) StartSilentAimThread();
 }
 - (void)onAimNeckTapped {
     g_aimNeck = !g_aimNeck;
     if (g_aimNeck && g_aimHead) { g_aimHead = NO; [self setCheck:self.aimHeadBtn on:NO]; }
     [self setCheck:self.aimNeckBtn on:g_aimNeck];
-    if (g_aimNeck) StartSilentAimThread();
 }
 - (void)onSkipKnockedTapped { g_skipKnocked = !g_skipKnocked;   [self setCheck:self.skipKnockedBtn on:g_skipKnocked]; }
 - (void)onWallCheckTapped   { g_wallCheck = !g_wallCheck;       [self setCheck:self.wallCheckBtn on:g_wallCheck]; }
