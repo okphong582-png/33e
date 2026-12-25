@@ -311,7 +311,7 @@ static NSDictionary *g_textAttrs20 = nil;
         [self setCheck:self.espDistBtn on:NO];
         [self setCheck:self.espHpBtn on:NO];
         [self setCheck:self.espCountBtn on:NO];
-        [self setCheck:self.espBotBtn on:NO];
+        [self setCheck:self.espBotBtn on:g_bot];
         [self setCheck:self.silentAimBtn on:NO];
         [self setCheck:self.skipKnockedBtn on:g_skipKnocked];
         [self setCheck:self.wallCheckBtn on:g_wallCheck];

@@ -15,7 +15,7 @@
 
 uintptr_t g_base = 0;
 BOOL g_master = NO, g_box = NO, g_line = NO, g_count = NO;
-BOOL g_name = NO, g_dist = NO, g_hp = NO, g_bot = NO;
+BOOL g_name = NO, g_dist = NO, g_hp = NO, g_bot = YES;
 BOOL g_silentAim = NO;
 float g_fov = 150.0f;
 float g_silentHSRate = 100.0f;
@@ -300,13 +300,14 @@ static void enterRecovery(int frames) {
 static BOOL HasLineOfSight(Vec3 from, Vec3 to, uintptr_t targetPlayer) {
     (void)targetPlayer;
     if (!g_wallCheck) return YES;
-    if (pRaycast4 && IsValidVec3(from) && IsValidVec3(to)) {
+    if (pRaycast3 && IsValidVec3(from) && IsValidVec3(to)) {
         Vec3 dir = V3_Sub(to, from);
         float dist = V3_Len(dir);
-        if (dist > 3.5f && isfinite(dist)) {
+        if (dist > 1.5f && isfinite(dist)) {
             dir.x /= dist; dir.y /= dist; dir.z /= dist;
-            Vec3 start = { from.x + dir.x * 2.5f, from.y + dir.y * 2.5f, from.z + dir.z * 2.5f };
-            if (pRaycast4(start, dir, dist - 3.35f, 1)) return NO;
+            Vec3 start = { from.x + dir.x * 0.55f, from.y + dir.y * 0.55f, from.z + dir.z * 0.55f };
+            float rayDist = dist - 1.25f;
+            if (rayDist > 0.2f && pRaycast3(start, dir, rayDist)) return NO;
         }
     }
     return YES;
@@ -730,6 +731,18 @@ static void pollTick(void) {
 
         applyNoHookMods(localPlayerPtr);
 
+        Vec3 losOrigin = camPos;
+        if (pGetHeadTF && pGetTransform && pPos) {
+            void* lHead = pGetHeadTF((void*)localPlayerPtr);
+            if (IsUnityObjectAliveFast(lHead)) {
+                void* lHeadTr = pGetTransform(lHead);
+                if (IsValidPtr((uintptr_t)lHeadTr)) {
+                    Vec3 lh = pPos(lHeadTr);
+                    if (IsValidVec3(lh)) losOrigin = lh;
+                }
+            }
+        }
+
         void* closestEnemy = NULL;
         float minScreenDist = 9999.0f;
         Vec3 closestAimWorld = {0,0,0};
@@ -873,7 +886,7 @@ static void pollTick(void) {
             BOOL canAim = !(isKnocked && g_skipKnocked);
 
             if (g_silentAim && canAim && distC <= g_fov && distC < minScreenDist) {
-                if (g_wallCheck && !HasLineOfSight(camPos, aimWorld, (uintptr_t)player)) continue;
+                if (g_wallCheck && !HasLineOfSight(losOrigin, aimWorld, (uintptr_t)player)) continue;
                 minScreenDist = distC;
                 closestEnemy = player;
                 closestAimWorld = aimWorld;
