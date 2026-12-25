@@ -6,6 +6,7 @@
 #include <os/lock.h>
 
 typedef struct { float x, y, z; } Vec3;
+typedef struct { float x, y, z, w; } Quat;
 typedef struct { void* k; void* m; int32_t len; uint16_t c[1]; } ILStr;
 
 static inline Vec3 V3_Sub(Vec3 a, Vec3 b) { return (Vec3){a.x-b.x, a.y-b.y, a.z-b.z}; }
@@ -67,6 +68,7 @@ typedef NS_ENUM(NSInteger, AimBodyPart) {
 @property (nonatomic, strong) UISegmentedControl *tabControl;
 @property (nonatomic, strong) UIScrollView *espView, *aimView, *miscView;
 @property (nonatomic, strong) UIButton *speedfireBtn, *speedBtn, *noReloadBtn, *noRecoilBtn;
+@property (nonatomic, strong) UIButton *aimHeadBtn, *aimNeckBtn, *straightBulletBtn;
 @property (nonatomic, strong) UISlider *speedfireSlider, *speedSlider;
 @property (nonatomic, strong) UILabel *speedfireLbl, *speedLbl;
 @property (nonatomic, strong) UIButton *checkESP, *espBoxBtn, *espLineBtn, *espNameBtn, *espDistBtn, *espHpBtn, *espCountBtn, *espBotBtn;
@@ -88,6 +90,7 @@ extern BOOL g_skipKnocked;
 extern BOOL g_wallCheck;
 extern BOOL g_resetGuest;
 extern BOOL g_speedfire, g_speed, g_noReload, g_noRecoil;
+extern BOOL g_aimHead, g_aimNeck, g_straightBullet;
 extern float g_speedfireLevel, g_speedLevel;
 extern float g_maxDist;
 extern float g_uScreenW, g_uScreenH;

@@ -40,6 +40,7 @@
 #define RVA_Transform_get_position             0x8DA9F3C
 #define RVA_Transform_get_position_Injected    0x8DA9FA0
 #define RVA_Transform_get_forward              0x8DAA85C
+#define RVA_Quaternion_LookRotation            0x8D8F3A4
 
 #define RVA_Player_GetHeadTF                   0x5BB5D34
 #define RVA_Player_GetHipTF                    0x5BB5EE4
