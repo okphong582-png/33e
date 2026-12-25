@@ -5,8 +5,8 @@
 #include <math.h>
 #include <os/lock.h>
 
-struct Vec3 { float x, y, z; };
-struct ILStr { void* k; void* m; int32_t len; uint16_t c[1]; };
+typedef struct { float x, y, z; } Vec3;
+typedef struct { void* k; void* m; int32_t len; uint16_t c[1]; } ILStr;
 
 static inline Vec3 V3_Sub(Vec3 a, Vec3 b) { return (Vec3){a.x-b.x, a.y-b.y, a.z-b.z}; }
 static inline float V3_Len(Vec3 v) { return sqrtf(v.x*v.x + v.y*v.y + v.z*v.z); }

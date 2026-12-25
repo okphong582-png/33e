@@ -43,14 +43,14 @@ static inline bool ResetGuestAccountInternal(void) {
     typedef void *(*Il2CppThreadCurrentFn)(void);
     typedef void *(*Il2CppThreadAttachFn)(void *domain);
 
-    auto p_domain_get     = (Il2CppDomainGetFn)rg_resolve_symbol(ufHandle, "il2cpp_domain_get");
-    auto p_get_assemblies = (Il2CppDomainGetAssembliesFn)rg_resolve_symbol(ufHandle, "il2cpp_domain_get_assemblies");
-    auto p_asm_get_image  = (Il2CppAssemblyGetImageFn)rg_resolve_symbol(ufHandle, "il2cpp_assembly_get_image");
-    auto p_class_from_name = (Il2CppClassFromNameFn)rg_resolve_symbol(ufHandle, "il2cpp_class_from_name");
-    auto p_get_method     = (Il2CppClassGetMethodFn)rg_resolve_symbol(ufHandle, "il2cpp_class_get_method_from_name");
-    auto p_runtime_invoke = (Il2CppRuntimeInvokeFn)rg_resolve_symbol(ufHandle, "il2cpp_runtime_invoke");
-    auto p_thread_current = (Il2CppThreadCurrentFn)rg_resolve_symbol(ufHandle, "il2cpp_thread_current");
-    auto p_thread_attach  = (Il2CppThreadAttachFn)rg_resolve_symbol(ufHandle, "il2cpp_thread_attach");
+    Il2CppDomainGetFn p_domain_get = (Il2CppDomainGetFn)rg_resolve_symbol(ufHandle, "il2cpp_domain_get");
+    Il2CppDomainGetAssembliesFn p_get_assemblies = (Il2CppDomainGetAssembliesFn)rg_resolve_symbol(ufHandle, "il2cpp_domain_get_assemblies");
+    Il2CppAssemblyGetImageFn p_asm_get_image = (Il2CppAssemblyGetImageFn)rg_resolve_symbol(ufHandle, "il2cpp_assembly_get_image");
+    Il2CppClassFromNameFn p_class_from_name = (Il2CppClassFromNameFn)rg_resolve_symbol(ufHandle, "il2cpp_class_from_name");
+    Il2CppClassGetMethodFn p_get_method = (Il2CppClassGetMethodFn)rg_resolve_symbol(ufHandle, "il2cpp_class_get_method_from_name");
+    Il2CppRuntimeInvokeFn p_runtime_invoke = (Il2CppRuntimeInvokeFn)rg_resolve_symbol(ufHandle, "il2cpp_runtime_invoke");
+    Il2CppThreadCurrentFn p_thread_current = (Il2CppThreadCurrentFn)rg_resolve_symbol(ufHandle, "il2cpp_thread_current");
+    Il2CppThreadAttachFn p_thread_attach = (Il2CppThreadAttachFn)rg_resolve_symbol(ufHandle, "il2cpp_thread_attach");
 
     if (p_domain_get && p_get_assemblies && p_asm_get_image && p_class_from_name && p_get_method) {
         void *domain = p_domain_get();
