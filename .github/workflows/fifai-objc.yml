@@ -1,0 +1,32 @@
+name: Build fifai Pure Objective-C dylib (FFVN 1.135.1)
+on:
+  push:
+    branches: [codex/fifai-objc-ffvn]
+    paths:
+      - 'fifai_objc/**'
+      - '.github/workflows/fifai-objc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dylib:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Theos and iOS toolchain
+        uses: Randomblock1/theos-action@v1
+      - name: Build pure ObjC dylib
+        run: |
+          cp -a fifai_objc /tmp/fifai_objc
+          make -C /tmp/fifai_objc clean package FINALPACKAGE=1
+          mkdir -p out
+          find /tmp/fifai_objc/.theos -name "tanhdz1.dylib" -exec cp {} out/tanhdz1.dylib \;
+          ls -la out/tanhdz1.dylib
+          file out/tanhdz1.dylib
+          otool -L out/tanhdz1.dylib || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fifai-objc-ffvn-135-1-dylib
+          path: out/tanhdz1.dylib
+          if-no-files-found: error

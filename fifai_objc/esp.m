@@ -1,0 +1,815 @@
+#import "Shared.h"
+#import "Offsets.h"
+#import "reset_guest.h"
+#import <mach-o/dyld.h>
+#import <mach/mach_time.h>
+#import <mach/mach.h>
+#import <objc/runtime.h>
+#import <pthread.h>
+#include <string.h>
+#include <stdio.h>
+#include <math.h>
+#include <dlfcn.h>
+
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+uintptr_t g_base = 0;
+BOOL g_master = NO, g_box = NO, g_line = NO, g_count = NO;
+BOOL g_name = NO, g_dist = NO, g_hp = NO, g_bot = NO;
+BOOL g_silentAim = NO;
+float g_fov = 150.0f;
+float g_silentHSRate = 100.0f;
+AimBodyPart g_aimBodyPart = AimBodyPartHead;
+BOOL g_skipKnocked = YES;
+BOOL g_wallCheck = YES;
+BOOL g_resetGuest = NO;
+float g_maxDist = 250.0f;
+float g_uScreenW = 1920.0f;
+float g_uScreenH = 1080.0f;
+os_unfair_lock g_lock = OS_UNFAIR_LOCK_INIT;
+NSMutableDictionary<NSNumber*, ESPTarget*> *g_targets = nil;
+volatile BOOL g_inMatch = NO;
+volatile BOOL g_localAlive = NO;
+int g_recoveryFrames = 0;
+BOOL g_isActivated = YES;
+
+@implementation ESPTarget
+@end
+
+static const NSUInteger kMaxTargets = 64;
+
+static volatile uintptr_t g_silentMyPawn = 0;
+static volatile uintptr_t g_silentTargetPawn = 0;
+static volatile int g_silentBodyPart = 0;
+static volatile BOOL g_silentActive = NO;
+static volatile BOOL g_silentTargetValid = NO;
+static volatile float g_silentTargetX = 0.0f;
+static volatile float g_silentTargetY = 0.0f;
+static volatile float g_silentTargetZ = 0.0f;
+static BOOL g_silentThreadStarted = NO;
+
+static uintptr_t g_lastLocalPlayer = 0;
+static void* g_lastCam = NULL;
+static BOOL g_wasAlive = NO;
+static NSTimeInterval g_lastClassAttempt = 0;
+
+typedef void* (*F_il2cpp_domain_get)();
+typedef void** (*F_il2cpp_domain_get_assemblies)(void*, size_t*);
+typedef void* (*F_il2cpp_assembly_get_image)(void*);
+typedef const char* (*F_il2cpp_image_get_name)(void*);
+typedef void* (*F_il2cpp_class_from_name)(void*, const char*, const char*);
+typedef void  (*F_il2cpp_class_init)(void*);
+typedef void* (*F_il2cpp_class_get_type)(void*);
+typedef void* (*F_il2cpp_type_get_object)(void*);
+typedef void* (*F_il2cpp_class_get_method_from_name)(void*, const char*, int);
+typedef void* (*F_il2cpp_runtime_invoke)(void*, void*, void**, void**);
+typedef void* (*F_il2cpp_thread_attach)(void*);
+
+static F_il2cpp_domain_get p_domain_get = NULL;
+static F_il2cpp_domain_get_assemblies p_domain_get_assemblies = NULL;
+static F_il2cpp_assembly_get_image p_asm_img = NULL;
+static F_il2cpp_image_get_name p_image_get_name = NULL;
+static F_il2cpp_class_from_name p_cls_from_name = NULL;
+static F_il2cpp_class_init p_cls_init = NULL;
+static F_il2cpp_class_get_type p_cls_get_type = NULL;
+static F_il2cpp_type_get_object p_type_get_obj = NULL;
+static F_il2cpp_class_get_method_from_name p_cls_get_method = NULL;
+static F_il2cpp_runtime_invoke p_runtime_invoke = NULL;
+static F_il2cpp_thread_attach p_thread_attach = NULL;
+
+typedef void* (*T_getTransform)(void*);
+typedef Vec3  (*T_getPos)(void*);
+typedef void* (*T_camMain)();
+typedef Vec3  (*T_w2s)(void*, Vec3);
+typedef int   (*T_getInt)(void*);
+typedef bool  (*T_isBool)(void*);
+typedef void* (*T_getCollider)(void*);
+
+static T_getTransform pGetTransform = NULL;
+static T_getPos  pPos = NULL;
+static T_camMain pCam = NULL;
+static T_w2s     pW2S = NULL;
+static T_getInt  pGetW = NULL;
+static T_getInt  pGetH = NULL;
+static T_isBool  pIsDieing = NULL;
+static T_isBool  pIsDead = NULL;
+static T_isBool  pIsVisible = NULL;
+static T_getCollider pGetHeadCollider = NULL;
+static T_getCollider pGetGameObject = NULL;
+
+static void* g_playerCls = NULL;
+static void* g_compCls = NULL;
+static void* g_goCls = NULL;
+static void* g_objCls = NULL;
+static void* g_findMethod = NULL;
+static void* g_isLocalMtd = NULL;
+static void* g_isTeamMtd = NULL;
+static void* g_nickMtd = NULL;
+static void* g_hpMtd = NULL;
+static void* g_maxHpMtd = NULL;
+static void* g_headMtd = NULL;
+static void* g_npTypeObj = NULL;
+static BOOL g_classesCached = NO;
+static BOOL g_threadAttached = NO;
+
+static void* g_sitMethods[8] = {0};
+static int g_sitMethodCount = 0;
+
+__attribute__((constructor))
+static void esp_ctor(void) {
+    if (!g_targets) g_targets = [NSMutableDictionary dictionary];
+}
+
+void ResetGuestAccount(void) {
+    ResetGuestAccountInternal();
+}
+
+static void u16to8(void* str, char* out, int cap) {
+    out[0] = 0;
+    if (!IsValidPtr((uintptr_t)str) || cap < 2) return;
+    ILStr* s = (ILStr*)str;
+    int n = s->len;
+    if (n <= 0 || n > 64) return;
+    if (n > cap - 1) n = cap - 1;
+    int j = 0;
+    for (int i = 0; i < n && j < cap - 4; i++) {
+        uint16_t c = s->c[i];
+        if (c == 0) break;
+        if (c < 0x80) out[j++] = (char)c;
+        else if (c < 0x800) { out[j++]=(char)(0xC0|(c>>6)); out[j++]=(char)(0x80|(c&0x3F)); }
+        else { out[j++]=(char)(0xE0|(c>>12)); out[j++]=(char)(0x80|((c>>6)&0x3F)); out[j++]=(char)(0x80|(c&0x3F)); }
+    }
+    out[j] = 0;
+}
+
+static void load_il2cpp() {
+    if (p_domain_get) return;
+    p_domain_get            = (F_il2cpp_domain_get)dlsym(RTLD_DEFAULT, "il2cpp_domain_get");
+    p_domain_get_assemblies = (F_il2cpp_domain_get_assemblies)dlsym(RTLD_DEFAULT, "il2cpp_domain_get_assemblies");
+    p_asm_img               = (F_il2cpp_assembly_get_image)dlsym(RTLD_DEFAULT, "il2cpp_assembly_get_image");
+    p_image_get_name        = (F_il2cpp_image_get_name)dlsym(RTLD_DEFAULT, "il2cpp_image_get_name");
+    p_cls_from_name         = (F_il2cpp_class_from_name)dlsym(RTLD_DEFAULT, "il2cpp_class_from_name");
+    p_cls_init              = (F_il2cpp_class_init)dlsym(RTLD_DEFAULT, "il2cpp_class_init");
+    p_cls_get_type          = (F_il2cpp_class_get_type)dlsym(RTLD_DEFAULT, "il2cpp_class_get_type");
+    p_type_get_obj          = (F_il2cpp_type_get_object)dlsym(RTLD_DEFAULT, "il2cpp_type_get_object");
+    p_cls_get_method        = (F_il2cpp_class_get_method_from_name)dlsym(RTLD_DEFAULT, "il2cpp_class_get_method_from_name");
+    p_runtime_invoke        = (F_il2cpp_runtime_invoke)dlsym(RTLD_DEFAULT, "il2cpp_runtime_invoke");
+    p_thread_attach         = (F_il2cpp_thread_attach)dlsym(RTLD_DEFAULT, "il2cpp_thread_attach");
+}
+
+static void resolveFns() {
+    if (!g_base || pCam) return;
+    pCam             = (T_camMain)(g_base + RVA_Camera_get_main);
+    pW2S             = (T_w2s)(g_base + RVA_Camera_WorldToScreenPoint);
+    pGetW            = (T_getInt)(g_base + RVA_Camera_get_pixelWidth);
+    pGetH            = (T_getInt)(g_base + RVA_Camera_get_pixelHeight);
+    pGetTransform    = (T_getTransform)(g_base + RVA_Component_get_transform);
+    pPos             = (T_getPos)(g_base + RVA_Transform_get_position);
+    pIsDieing        = (T_isBool)(g_base + RVA_Player_IsDieing);
+    pIsDead          = (T_isBool)(g_base + RVA_Entity_IsDead);
+    pIsVisible       = (T_isBool)(g_base + RVA_Player_IsVisible);
+    pGetHeadCollider = (T_getCollider)(g_base + RVA_Player_get_HeadCollider);
+    pGetGameObject   = (T_getCollider)(g_base + RVA_Component_get_gameObject);
+    load_il2cpp();
+}
+
+static void cacheClasses() {
+    if (g_classesCached) return;
+    if (!p_domain_get || !p_domain_get_assemblies || !p_cls_from_name) return;
+    void* domain = p_domain_get();
+    if (!IsValidPtr((uintptr_t)domain)) return;
+    if (p_thread_attach) p_thread_attach(domain);
+    size_t count = 0;
+    void** assemblies = p_domain_get_assemblies(domain, &count);
+    if (!assemblies || count == 0 || count > 2048) return;
+    void* imgCore = NULL, *gameCls = NULL;
+    for (size_t i = 0; i < count; i++) {
+        void* image = p_asm_img(assemblies[i]);
+        if (!IsValidPtr((uintptr_t)image)) continue;
+        const char* nm = p_image_get_name(image);
+        if (!nm) continue;
+        if (!imgCore && strstr(nm, "UnityEngine.CoreModule")) imgCore = image;
+        if (!gameCls && strstr(nm, "Assembly-CSharp"))         gameCls = image;
+    }
+    if (!imgCore || !gameCls) return;
+    g_playerCls = p_cls_from_name(gameCls, "COW.GamePlay", "Player");
+    g_compCls   = p_cls_from_name(imgCore, "UnityEngine", "Component");
+    g_goCls     = p_cls_from_name(imgCore, "UnityEngine", "GameObject");
+    g_objCls    = p_cls_from_name(imgCore, "UnityEngine", "Object");
+    if (!g_playerCls || !g_compCls || !g_goCls || !g_objCls) return;
+    if (p_cls_init) {
+        p_cls_init(g_playerCls);
+        p_cls_init(g_objCls);
+        p_cls_init(g_goCls);
+        p_cls_init(g_compCls);
+    }
+    g_findMethod = p_cls_get_method(g_objCls, "FindObjectsOfType", 1);
+    g_isLocalMtd = p_cls_get_method(g_playerCls, "IsLocalPlayer", 0);
+    g_isTeamMtd  = p_cls_get_method(g_playerCls, "IsLocalTeammate", 1);
+    g_nickMtd    = p_cls_get_method(g_playerCls, "get_NickName", 0);
+    g_hpMtd      = p_cls_get_method(g_playerCls, "get_CurHP", 0);
+    if (!g_hpMtd) g_hpMtd = p_cls_get_method(g_playerCls, "GetHp", 0);
+    g_maxHpMtd   = p_cls_get_method(g_playerCls, "get_MaxHP", 0);
+    g_headMtd    = p_cls_get_method(g_playerCls, "GetHeadTF", 0);
+    if (!g_headMtd) g_headMtd = p_cls_get_method(g_playerCls, "get_HeadBoneTransform", 0);
+    if (!g_headMtd) g_headMtd = p_cls_get_method(g_playerCls, "GetHeadPositions", 0);
+    void* npType = p_cls_get_type(g_playerCls);
+    if (npType) g_npTypeObj = p_type_get_obj(npType);
+    const char* sitNames[] = {"get_IsCrouching","IsCrouching","get_IsProne","IsProne","get_IsSitting","IsSitting","get_IsLie","IsLie"};
+    g_sitMethodCount = 0;
+    for (int k = 0; k < 8; k++) {
+        void* m = p_cls_get_method(g_playerCls, sitNames[k], 0);
+        if (m) g_sitMethods[g_sitMethodCount++] = m;
+    }
+    if (g_findMethod && g_npTypeObj) g_classesCached = YES;
+}
+
+static inline BOOL IsUnityObjectAliveFast(void* obj) {
+    if (!IsValidPtr((uintptr_t)obj)) return NO;
+    uintptr_t cached = *(uintptr_t*)((uintptr_t)obj + 0x10);
+    return IsValidPtr(cached);
+}
+
+static void clearTargets() {
+    os_unfair_lock_lock(&g_lock);
+    [g_targets removeAllObjects];
+    os_unfair_lock_unlock(&g_lock);
+}
+
+static void enterRecovery(int frames) {
+    g_inMatch = NO;
+    g_localAlive = NO;
+    g_wasAlive = NO;
+    g_silentActive = NO;
+    g_silentTargetValid = NO;
+    g_silentMyPawn = 0;
+    g_silentTargetPawn = 0;
+    g_lastLocalPlayer = 0;
+    g_lastCam = NULL;
+    g_recoveryFrames = frames;
+    clearTargets();
+}
+
+static BOOL HasLineOfSight(Vec3 from, Vec3 to, uintptr_t targetPlayer) {
+    (void)from; (void)to;
+    if (!g_wallCheck) return YES;
+    if (!pIsVisible) return YES;
+    if (!IsValidPtr(targetPlayer)) return YES;
+    return pIsVisible((void*)targetPlayer);
+}
+
+static void ApplySilentAimRaw(uintptr_t hitObj, uintptr_t targetPlayer, Vec3 targetPos) {
+    if (!IsValidPtr(hitObj)) return;
+    if (targetPos.x == 0 && targetPos.y == 0 && targetPos.z == 0) return;
+    if (isnan(targetPos.x) || isnan(targetPos.y) || isnan(targetPos.z)) return;
+
+    Vec3 origin = *(Vec3*)(hitObj + OFFSET_HitObject_BulletOrigin);
+    if (isnan(origin.x) || isnan(origin.y) || isnan(origin.z)) return;
+    if (isinf(origin.x) || isinf(origin.y) || isinf(origin.z)) return;
+    if (fabsf(origin.x) > 10000.0f || fabsf(origin.y) > 10000.0f || fabsf(origin.z) > 10000.0f) return;
+    if (origin.x == 0 && origin.y == 0 && origin.z == 0) return;
+
+    Vec3 dir = V3_Sub(targetPos, origin);
+    float len = V3_Len(dir);
+    if (len < 0.001f || isnan(len) || isinf(len)) return;
+
+    Vec3 origDir = *(Vec3*)(hitObj + OFFSET_HitObject_RayDir);
+    float origLen = V3_Len(origDir);
+    if (origLen < 0.001f || isnan(origLen) || isinf(origLen)) origLen = len;
+    float k = origLen / len;
+
+    Vec3 newDir = { dir.x * k, dir.y * k, dir.z * k };
+    if (isnan(newDir.x) || isnan(newDir.y) || isnan(newDir.z)) return;
+
+    *(Vec3*)(hitObj + OFFSET_HitObject_RayDir)      = newDir;
+    *(Vec3*)(hitObj + OFFSET_HitObject_HitLocation) = targetPos;
+
+    if (IsValidPtr(targetPlayer) && pGetHeadCollider && pGetGameObject) {
+        void* headCollider = pGetHeadCollider((void*)targetPlayer);
+        if (IsValidPtr((uintptr_t)headCollider)) {
+            *(uintptr_t*)(hitObj + OFFSET_HitObject_HitCollider) = (uintptr_t)headCollider;
+            void* go = pGetGameObject(headCollider);
+            if (IsValidPtr((uintptr_t)go)) {
+                *(uintptr_t*)(hitObj + OFFSET_HitObject_HitGameObject) = (uintptr_t)go;
+            }
+        }
+    }
+
+    if (isfinite(len) && len > 0.01f) {
+        *(float*)(hitObj + OFFSET_HitObject_Distance) = len;
+    }
+}
+
+static Vec3 GetLiveAimWorld(uintptr_t player, int bodyPart) {
+    Vec3 result = {0,0,0};
+    if (!g_inMatch || !g_localAlive || !IsValidPtr(player)) return result;
+    if (!g_headMtd || !pGetTransform || !pPos || !p_runtime_invoke) return result;
+    if (!IsUnityObjectAliveFast((void*)player)) return result;
+
+    void* excH = NULL;
+    void* retH = p_runtime_invoke(g_headMtd, (void*)player, NULL, &excH);
+    if (excH || !IsUnityObjectAliveFast(retH)) return result;
+
+    void* headTrans = pGetTransform(retH);
+    if (!IsValidPtr((uintptr_t)headTrans)) return result;
+
+    Vec3 headWS = pPos(headTrans);
+    if (!IsValidVec3(headWS)) return result;
+
+    if (bodyPart == 0) {
+        result = headWS; result.y += 0.05f;
+    } else if (bodyPart == 1) {
+        result = headWS; result.y -= 0.20f;
+    } else {
+        result = headWS; result.y -= 0.45f;
+    }
+    return result;
+}
+
+static int RollSilentBodyPart(int defaultPart) {
+    float rate = g_silentHSRate;
+    if (rate >= 100.0f) return 0;
+    if (rate <= 0.0f)   return 2;
+    uint32_t rnd = arc4random_uniform(10000);
+    if ((float)rnd < (rate * 100.0f)) return 0;
+    return (defaultPart == 0) ? 2 : defaultPart;
+}
+
+static void* silentThreadFunc(void* arg) {
+    (void)arg;
+    if (p_domain_get && p_thread_attach) {
+        void* domain = p_domain_get();
+        if (IsValidPtr((uintptr_t)domain)) p_thread_attach(domain);
+    }
+    uintptr_t lastHitObj = 0;
+    Vec3 lastBulletOrigin = {0,0,0};
+    uintptr_t lastCachedHitObj = 0;
+    uint64_t lastHitObjTimeNs = 0;
+    mach_timebase_info_data_t tb;
+    mach_timebase_info(&tb);
+    Vec3 liveTarget = {0,0,0};
+    BOOL liveValid = NO;
+    int shotBodyPart = 0;
+
+    while (1) {
+        @autoreleasepool {
+            @try {
+                if (!g_isActivated || !g_inMatch || !g_localAlive || !g_silentAim ||
+                    !g_silentActive || !g_silentTargetValid) {
+                    lastHitObj = 0;
+                    lastBulletOrigin = (Vec3){0,0,0};
+                    lastCachedHitObj = 0;
+                    liveTarget = (Vec3){0,0,0};
+                    liveValid = NO;
+                    usleep(3000);
+                    continue;
+                }
+                uintptr_t mp = g_silentMyPawn;
+                if (!IsValidPtr(mp) || !IsUnityObjectAliveFast((void*)mp)) { usleep(500); continue; }
+
+                uintptr_t lo = *(uintptr_t*)(mp + OFFSET_Player_LocalHitObject);
+                if (!IsValidPtr(lo)) lo = 0;
+
+                uintptr_t ho = 0;
+                uint64_t nowNs = mach_absolute_time();
+                if (lo) {
+                    ho = lo;
+                    lastCachedHitObj = lo;
+                    lastHitObjTimeNs = nowNs;
+                } else if (lastCachedHitObj) {
+                    uint64_t elapsedNs = nowNs - lastHitObjTimeNs;
+                    uint64_t elapsedUs = (elapsedNs * tb.numer / tb.denom) / 1000;
+                    if (elapsedUs < 200000 && IsValidPtr(lastCachedHitObj)) ho = lastCachedHitObj;
+                }
+                if (!ho) { usleep(300); continue; }
+
+                Vec3 bo = *(Vec3*)(ho + OFFSET_HitObject_BulletOrigin);
+                if (isnan(bo.x) || isnan(bo.y) || isnan(bo.z)) { usleep(300); continue; }
+
+                BOOL bulletChanged = (ho != lastHitObj) ||
+                    (fabsf(bo.x - lastBulletOrigin.x) > 0.0005f) ||
+                    (fabsf(bo.y - lastBulletOrigin.y) > 0.0005f) ||
+                    (fabsf(bo.z - lastBulletOrigin.z) > 0.0005f);
+
+                uintptr_t targetPawn = g_silentTargetPawn;
+                if (!IsValidPtr(targetPawn)) { usleep(300); continue; }
+
+                if (bulletChanged) {
+                    lastHitObj = ho;
+                    lastBulletOrigin = bo;
+                    shotBodyPart = RollSilentBodyPart(g_silentBodyPart);
+
+                    Vec3 fresh = GetLiveAimWorld(targetPawn, shotBodyPart);
+                    if (fresh.x != 0 || fresh.y != 0 || fresh.z != 0) {
+                        liveTarget = fresh;
+                        liveValid = YES;
+                    } else if (!IsUnityObjectAliveFast((void*)targetPawn)) {
+                        usleep(200);
+                        continue;
+                    }
+                    Vec3 targetPos = liveValid ? liveTarget : (Vec3){g_silentTargetX, g_silentTargetY, g_silentTargetZ};
+                    if (targetPos.x == 0 && targetPos.y == 0 && targetPos.z == 0) { usleep(200); continue; }
+
+                    if (!HasLineOfSight(bo, targetPos, targetPawn)) { usleep(200); continue; }
+
+                    uint64_t start = mach_absolute_time();
+                    uint64_t elapsedUs;
+                    int guard = 0;
+                    do {
+                        if (!g_isActivated || !g_inMatch || !g_localAlive || !g_silentActive) break;
+                        ApplySilentAimRaw(ho, targetPawn, targetPos);
+                        guard++;
+                        if ((guard & 1) == 0) {
+                            Vec3 f2 = GetLiveAimWorld(targetPawn, shotBodyPart);
+                            if (f2.x != 0 || f2.y != 0 || f2.z != 0) {
+                                targetPos = f2;
+                                liveTarget = f2;
+                                liveValid = YES;
+                            }
+                        }
+                        uint64_t t = mach_absolute_time() - start;
+                        elapsedUs = (t * tb.numer / tb.denom) / 1000;
+                        uintptr_t cur = *(uintptr_t*)(mp + OFFSET_Player_LocalHitObject);
+                        if (IsValidPtr(cur) && cur != ho) break;
+                    } while (elapsedUs < 50000 && guard < 50000);
+                } else {
+                    Vec3 fresh = GetLiveAimWorld(targetPawn, shotBodyPart);
+                    Vec3 targetPos;
+                    if (fresh.x != 0 || fresh.y != 0 || fresh.z != 0) {
+                        targetPos = fresh;
+                        liveTarget = fresh;
+                        liveValid = YES;
+                    } else if (!IsUnityObjectAliveFast((void*)targetPawn)) {
+                        usleep(200);
+                        continue;
+                    } else {
+                        targetPos = liveValid ? liveTarget : (Vec3){g_silentTargetX, g_silentTargetY, g_silentTargetZ};
+                    }
+                    if (targetPos.x != 0 || targetPos.y != 0 || targetPos.z != 0) {
+                        if (HasLineOfSight(bo, targetPos, targetPawn)) {
+                            ApplySilentAimRaw(ho, targetPawn, targetPos);
+                        }
+                    }
+                    usleep(100);
+                }
+            } @catch (NSException *e) {
+                lastHitObj = 0;
+                lastCachedHitObj = 0;
+                usleep(5000);
+            }
+        }
+    }
+    return NULL;
+}
+
+void StartSilentAimThread(void) {
+    if (g_silentThreadStarted) return;
+    g_silentThreadStarted = YES;
+    pthread_t th;
+    pthread_create(&th, NULL, silentThreadFunc, NULL);
+    pthread_detach(th);
+}
+
+static BOOL isPlayerSittingOrLying(void* player, Vec3 footWS, Vec3 headWS) {
+    if (p_runtime_invoke && IsUnityObjectAliveFast(player)) {
+        for (int i = 0; i < g_sitMethodCount; i++) {
+            void* exc = NULL;
+            void* ret = p_runtime_invoke(g_sitMethods[i], player, NULL, &exc);
+            if (!exc && IsValidPtr((uintptr_t)ret) && *(bool*)((uintptr_t)ret + 0x10)) return YES;
+        }
+    }
+    float hf = headWS.y - footWS.y;
+    if (hf > 0.1f && hf < 1.2f) return YES;
+    return NO;
+}
+
+static float BodyPartOffsetY(int part) {
+    if (part == AimBodyPartHead) return 0.05f;
+    if (part == AimBodyPartNeck) return -0.20f;
+    return -0.45f;
+}
+
+static void pollTick(void) {
+    @autoreleasepool {
+    @try {
+        if (!g_isActivated) { enterRecovery(5); return; }
+        if (g_recoveryFrames > 0) {
+            g_recoveryFrames--;
+            g_inMatch = NO; g_localAlive = NO;
+            g_silentActive = NO; g_silentTargetValid = NO;
+            return;
+        }
+        if (!g_base || !pCam) { enterRecovery(15); return; }
+        if (!g_classesCached) {
+            NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+            if (now - g_lastClassAttempt < 2.0) { clearTargets(); return; }
+            g_lastClassAttempt = now;
+            cacheClasses();
+            if (!g_classesCached) { clearTargets(); return; }
+        }
+        void* cam = pCam();
+        if (!IsUnityObjectAliveFast(cam)) { enterRecovery(25); return; }
+        if (g_lastCam != NULL && g_lastCam != cam) { enterRecovery(20); return; }
+        g_lastCam = cam;
+
+        if (!pW2S || !pGetTransform || !pPos || !pGetW || !pGetH) { clearTargets(); return; }
+
+        int pw = pGetW(cam);
+        int ph = pGetH(cam);
+        if (pw <= 0 || ph <= 0 || pw > 8192 || ph > 8192) { enterRecovery(25); return; }
+        g_uScreenW = (float)pw;
+        g_uScreenH = (float)ph;
+
+        void* camTrans = pGetTransform(cam);
+        if (!IsValidPtr((uintptr_t)camTrans)) { enterRecovery(25); return; }
+        Vec3 camPos = pPos(camTrans);
+        if (!IsValidVec3(camPos)) { enterRecovery(20); return; }
+
+        if (p_domain_get && p_thread_attach && !g_threadAttached) {
+            void* d = p_domain_get();
+            if (IsValidPtr((uintptr_t)d)) { p_thread_attach(d); g_threadAttached = YES; }
+        }
+
+        NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+
+        void* params[1] = { g_npTypeObj };
+        void* exc = NULL;
+        void* arr = p_runtime_invoke(g_findMethod, NULL, params, &exc);
+        if (exc || !IsValidPtr((uintptr_t)arr)) { enterRecovery(25); return; }
+
+        uintptr_t len = *(uintptr_t*)((uintptr_t)arr + 0x18);
+        if (len == 0 || len > 180) { enterRecovery(30); return; }
+        void** data = (void**)((uintptr_t)arr + 0x20);
+
+        uintptr_t localPlayerPtr = 0;
+        if (IsValidPtr(g_lastLocalPlayer) && IsUnityObjectAliveFast((void*)g_lastLocalPlayer)) {
+            for (uintptr_t j = 0; j < len; j++) {
+                if ((uintptr_t)data[j] == g_lastLocalPlayer) { localPlayerPtr = g_lastLocalPlayer; break; }
+            }
+        }
+        if (!localPlayerPtr && g_isLocalMtd) {
+            for (uintptr_t j = 0; j < len; j++) {
+                void* player = data[j];
+                if (!IsUnityObjectAliveFast(player)) continue;
+                void* excL = NULL;
+                void* retL = p_runtime_invoke(g_isLocalMtd, player, NULL, &excL);
+                if (!excL && IsValidPtr((uintptr_t)retL) && *(bool*)((uintptr_t)retL + 0x10)) {
+                    localPlayerPtr = (uintptr_t)player;
+                    break;
+                }
+            }
+        }
+        if (!IsUnityObjectAliveFast((void*)localPlayerPtr)) { enterRecovery(30); return; }
+
+        BOOL localAlive = YES;
+        if (pIsDead   && pIsDead((void*)localPlayerPtr))   localAlive = NO;
+        if (pIsDieing && pIsDieing((void*)localPlayerPtr)) localAlive = NO;
+
+        BOOL wasAlive = g_wasAlive;
+        g_localAlive = localAlive;
+        g_wasAlive = localAlive;
+
+        if (localPlayerPtr != g_lastLocalPlayer) {
+            g_lastLocalPlayer = localPlayerPtr;
+            clearTargets();
+        }
+        g_inMatch = YES;
+
+        if (wasAlive && !g_localAlive) {
+            g_silentActive = NO; g_silentTargetValid = NO;
+            g_silentMyPawn = 0; g_silentTargetPawn = 0;
+            clearTargets();
+        }
+
+        if (!g_localAlive) {
+            g_silentActive = NO; g_silentTargetValid = NO;
+            g_silentMyPawn = 0; g_silentTargetPawn = 0;
+            return;
+        }
+
+        void* closestEnemy = NULL;
+        float minScreenDist = 9999.0f;
+        Vec3 closestAimWorld = {0,0,0};
+        CGPoint screenCenter = CGPointMake(g_uScreenW/2.0f, g_uScreenH/2.0f);
+        NSMutableDictionary *newTargets = [NSMutableDictionary dictionaryWithCapacity:kMaxTargets];
+
+        os_unfair_lock_lock(&g_lock);
+        NSDictionary *prevTargets = g_targets ? [g_targets copy] : nil;
+        os_unfair_lock_unlock(&g_lock);
+
+        for (uintptr_t j = 0; j < len; j++) {
+            if (newTargets.count >= kMaxTargets) break;
+            void* player = data[j];
+            if (!player || (uintptr_t)player == localPlayerPtr) continue;
+            if (!IsUnityObjectAliveFast(player)) continue;
+
+            uint32_t pID = *(uint32_t*)((uintptr_t)player + OFFSET_Player_PlayerID);
+            if (pID == 0) continue;
+
+            if (pIsDead && pIsDead(player)) continue;
+            BOOL isKnocked = (pIsDieing && pIsDieing(player)) ? YES : NO;
+
+            NSNumber *key = @((uintptr_t)player);
+            ESPTarget *t = prevTargets[key];
+            if (!t) { t = [[ESPTarget alloc] init]; t.teamCached = NO; }
+
+            if (!t.teamCached && g_isTeamMtd) {
+                bool arg = false;
+                void* params[1] = { &arg };
+                void* excT = NULL;
+                void* retT = p_runtime_invoke(g_isTeamMtd, player, params, &excT);
+                if (!excT && IsValidPtr((uintptr_t)retT)) {
+                    t.isTeammate = *(bool*)((uintptr_t)retT + 0x10);
+                    t.teamCached = YES;
+                }
+            }
+            if (t.isTeammate) continue;
+
+            int hp = t.cachedHp;
+            if (now - t.hpLastPoll > 0.25 || hp <= 0) {
+                if (g_hpMtd) {
+                    void* excH = NULL;
+                    void* retH = p_runtime_invoke(g_hpMtd, player, NULL, &excH);
+                    if (!excH && IsValidPtr((uintptr_t)retH)) hp = *(int*)((uintptr_t)retH + 0x10);
+                }
+                t.hpLastPoll = now;
+            }
+            int maxHp = t.cachedMaxHp;
+            if (maxHp <= 0 && g_maxHpMtd) {
+                void* excM = NULL;
+                void* retM = p_runtime_invoke(g_maxHpMtd, player, NULL, &excM);
+                if (!excM && IsValidPtr((uintptr_t)retM)) maxHp = *(int*)((uintptr_t)retM + 0x10);
+                if (maxHp > 0 && maxHp < 100000) t.cachedMaxHp = maxHp;
+            }
+            if (maxHp <= 0 || maxHp > 100000) maxHp = 100;
+            if (hp <= 0) continue;
+            if (hp > maxHp) hp = maxHp;
+            t.cachedHp = hp;
+
+            BOOL isBot = *(bool*)((uintptr_t)player + OFFSET_Player_IsClientBot);
+            if (isBot && !g_bot) continue;
+
+            char tName[64] = {0};
+            if (t.name.length > 0) strncpy(tName, [t.name UTF8String], 63);
+            else {
+                if (g_nickMtd) {
+                    void* excN = NULL;
+                    void* retN = p_runtime_invoke(g_nickMtd, player, NULL, &excN);
+                    if (!excN && IsValidPtr((uintptr_t)retN)) u16to8(retN, tName, 64);
+                }
+                if (tName[0] == 0) {
+                    if (isBot) strcpy(tName, "Bot");
+                    else continue;
+                }
+            }
+
+            void* trans = pGetTransform(player);
+            if (!IsValidPtr((uintptr_t)trans)) continue;
+            Vec3 footWS = pPos(trans);
+            if (!IsValidVec3(footWS)) continue;
+
+            Vec3 headWS = {0,0,0};
+            BOOL headFresh = NO;
+            if (t.headCached && (now - t.headLastPoll) < 0.05) {
+                headWS = t.cachedHeadWS;
+                headFresh = YES;
+            }
+            if (!headFresh && g_headMtd) {
+                void* excHH = NULL;
+                void* retHH = p_runtime_invoke(g_headMtd, player, NULL, &excHH);
+                if (!excHH && IsUnityObjectAliveFast(retHH)) {
+                    void* headTrans = pGetTransform(retHH);
+                    if (IsValidPtr((uintptr_t)headTrans)) {
+                        Vec3 hw = pPos(headTrans);
+                        if (IsValidVec3(hw)) {
+                            headWS = hw;
+                            t.cachedHeadWS = hw;
+                            t.headCached = YES;
+                        }
+                    }
+                }
+                t.headLastPoll = now;
+            }
+            if (!IsValidVec3(headWS)) { headWS = footWS; headWS.y += 1.6f; }
+            if (isKnocked) headWS.y = footWS.y + 0.6f;
+
+            float heightDiff = headWS.y - footWS.y;
+            if (heightDiff < -0.5f || heightDiff > 3.2f) continue;
+
+            if (!IsValidVec3(t.refPos)) {
+                t.refPos = footWS; t.lastMoveTime = now; t.isGhost = NO;
+            } else {
+                float dR = V3_Len(V3_Sub(footWS, t.refPos));
+                if (dR > 0.25f) { t.refPos = footWS; t.lastMoveTime = now; }
+            }
+
+            BOOL sitting;
+            if (t.sitCached && (now - t.sitLastPoll) < 0.5) {
+                sitting = t.cachedSitting;
+            } else {
+                sitting = isPlayerSittingOrLying(player, footWS, headWS);
+                t.cachedSitting = sitting;
+                t.sitLastPoll = now;
+                t.sitCached = YES;
+            }
+            BOOL isGhost = (!sitting && !isBot && (now - t.lastMoveTime > 4.0));
+            if (isGhost) { t.isGhost = YES; continue; }
+            t.isGhost = NO;
+            t.lastSeen = now;
+
+            Vec3 footSp = pW2S(cam, footWS);
+            if (!isfinite(footSp.x) || !isfinite(footSp.y) || !isfinite(footSp.z)) continue;
+
+            float dx = footWS.x - camPos.x, dy = footWS.y - camPos.y, dz = footWS.z - camPos.z;
+            float dist3d = sqrtf(dx*dx + dy*dy + dz*dz);
+            if (!isfinite(dist3d) || dist3d < 0.2f || dist3d > g_maxDist) continue;
+
+            t.name = [NSString stringWithUTF8String:tName];
+            t.hpRatio = (float)hp / (float)maxHp;
+            t.isBot = isBot; t.isKnocked = isKnocked; t.distance = dist3d;
+            t.isTarget = NO; t.hasValidPos = NO;
+
+            if (footSp.z <= 0.1f) continue;
+
+            Vec3 headSp = pW2S(cam, headWS);
+            if (!isfinite(headSp.x) || !isfinite(headSp.y) || !isfinite(headSp.z)) continue;
+
+            Vec3 aimWorld = headWS;
+            aimWorld.y += BodyPartOffsetY((int)g_aimBodyPart);
+
+            Vec3 aimSp = pW2S(cam, aimWorld);
+            float distC = 9999.0f;
+            if (isfinite(aimSp.x) && isfinite(aimSp.y)) {
+                distC = sqrtf((aimSp.x-screenCenter.x)*(aimSp.x-screenCenter.x) + (aimSp.y-screenCenter.y)*(aimSp.y-screenCenter.y));
+            }
+            BOOL canAim = !(isKnocked && g_skipKnocked);
+
+            if (g_silentAim && canAim && distC <= g_fov && distC < minScreenDist) {
+                if (g_wallCheck && !HasLineOfSight(camPos, aimWorld, (uintptr_t)player)) continue;
+                minScreenDist = distC;
+                closestEnemy = player;
+                closestAimWorld = aimWorld;
+                t.isTarget = YES;
+            }
+
+            t.footScreen = CGPointMake(footSp.x, footSp.y);
+            t.headScreen = CGPointMake(headSp.x, headSp.y);
+            t.hasValidPos = YES;
+            if (!t.renderInit) { t.renderFoot = t.footScreen; t.renderHead = t.headScreen; t.renderInit = YES; }
+            newTargets[key] = t;
+        }
+
+        if (g_isActivated && g_silentAim && closestEnemy && localPlayerPtr && g_inMatch && g_localAlive && g_recoveryFrames == 0) {
+            StartSilentAimThread();
+            g_silentMyPawn = localPlayerPtr;
+            g_silentTargetPawn = (uintptr_t)closestEnemy;
+            g_silentBodyPart = (int)g_aimBodyPart;
+            g_silentTargetX = closestAimWorld.x;
+            g_silentTargetY = closestAimWorld.y;
+            g_silentTargetZ = closestAimWorld.z;
+            g_silentTargetValid = YES;
+            g_silentActive = YES;
+        } else {
+            g_silentActive = NO;
+            g_silentTargetValid = NO;
+            g_silentMyPawn = 0;
+            g_silentTargetPawn = 0;
+        }
+
+        NSTimeInterval cutoff = now - 0.15;
+        NSMutableArray *dead = [NSMutableArray array];
+        for (NSNumber *k in newTargets.allKeys) {
+            ESPTarget *t = newTargets[k];
+            if (t.lastSeen < cutoff) [dead addObject:k];
+        }
+        if (dead.count > 0) [newTargets removeObjectsForKeys:dead];
+
+        os_unfair_lock_lock(&g_lock);
+        g_targets = newTargets;
+        os_unfair_lock_unlock(&g_lock);
+    } @catch (NSException *e) {
+        enterRecovery(25);
+    }
+    }
+}
+
+void startPolling(void) {
+    [NSTimer scheduledTimerWithTimeInterval:0.016 repeats:YES block:^(NSTimer * _Nonnull timer) {
+        @autoreleasepool { pollTick(); }
+    }];
+}
+
+void tryFindUnity(void) {
+    if (g_base) return;
+    for (int i = 0; i < (int)_dyld_image_count(); i++) {
+        const char* nm = _dyld_get_image_name(i);
+        if (nm && strstr(nm, "UnityFramework")) {
+            g_base = (uintptr_t)_dyld_get_image_header(i);
+            resolveFns();
+            return;
+        }
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        tryFindUnity();
+    });
+}
