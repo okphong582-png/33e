@@ -12,7 +12,7 @@ static inline Vec3 V3_Sub(Vec3 a, Vec3 b) { return (Vec3){a.x-b.x, a.y-b.y, a.z-
 static inline float V3_Len(Vec3 v) { return sqrtf(v.x*v.x + v.y*v.y + v.z*v.z); }
 
 static inline BOOL IsValidPtr(uintptr_t p) {
-    return (p >= 0x100000000ULL && p <= 0x7FFFFFFFFFFFULL && (p & 0x3) == 0);
+    return (p >= 0x100000000ULL && p <= 0x4000000000ULL && (p & 0x3) == 0);
 }
 
 static inline BOOL IsValidVec3(Vec3 v) {
