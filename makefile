@@ -13,7 +13,7 @@ MizzeFFVN_FILES += $(filter-out esp/Core/_0xPDFFFF27.mm,$(wildcard esp/Core/*.mm
 MizzeFFVN_FILES += esp/Core/AutoFireRemote.S esp/Core/GhostRemote.S esp/Core/PlayerModesRemote.S esp/Core/SilentAimRemote.S
 MizzeFFVN_CFLAGS = -DCPP_SEED=36785 -DMIZZE_GAME_VN=1 -DMIZZE_KERNEL_BACKEND=1 -DMIZZE_GAME_PROCESS_NAME=\"FreeFireVN\" -DOBFUSCATION_BUILD_SEED=0x8ec2985c7116a651ULL
 MizzeFFVN_CFLAGS += -DNOTIFY_DESTROY_HUD=\"com.mizze.ffvn.kernel.hud.destroy\" -DPID_PATH=@\"/var/mobile/Library/Caches/com.mizze.ffvn.kernel.pid\"
-MizzeFFVN_CFLAGS += -fobjc-arc -fblocks -fvisibility=hidden -fno-rtti -Os -Wno-deprecated-declarations -Wno-unused-function -Wno-unused-variable -Wno-unknown-warning-option
+MizzeFFVN_CFLAGS += -fobjc-arc -fblocks -fvisibility=hidden -fno-rtti -Os -Wno-deprecated-declarations -Wno-unused-function -Wno-unused-variable -Wno-unknown-warning-option -Wno-tautological-bitwise-compare
 MizzeFFVN_CFLAGS += -I. -Iheaders -Isources -Isources/KIF -Ioxorany -Iobfuscation
 MizzeFFVN_CCFLAGS = -std=c++17 -fconstexpr-depth=2048
 MizzeFFVN_LDFLAGS += -Wl,-S,-x,-exported_symbol,__mh_execute_header
