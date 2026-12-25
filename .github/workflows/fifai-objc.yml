@@ -19,7 +19,7 @@ jobs:
       - name: Build pure ObjC dylib
         run: |
           cp -a fifai_objc /tmp/fifai_objc
-          make -C /tmp/fifai_objc clean package FINALPACKAGE=1
+          make -C /tmp/fifai_objc clean all FINALPACKAGE=1
           mkdir -p out
           find /tmp/fifai_objc/.theos -name "tanhdz1.dylib" -exec cp {} out/tanhdz1.dylib \;
           ls -la out/tanhdz1.dylib
