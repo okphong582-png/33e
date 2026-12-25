@@ -58,11 +58,46 @@
 #define OFFSET_Player_lockCameraRotationUpdate 0x22F8
 
 #define OFFSET_Attributes_OwnerPlayer          0x20
+#define OFFSET_Attributes_ReloadNoConsume      0x110
+#define OFFSET_Attributes_ShootNoReload        0x111
 #define OFFSET_Attributes_ForceSetRunAndDash   0x3D0
 #define OFFSET_Attributes_DamageModule         0x320
 #define OFFSET_Attributes_ReloadScale          0x17C
+#define OFFSET_Attributes_MoveSpeedScale       0x180
+#define OFFSET_Attributes_FireIntervalScale    0x260
+#define OFFSET_Attributes_FireIntervalScaleTwo 0x278
+#define OFFSET_Attributes_RunSpeedUpScale      0x2C8
 #define OFFSET_Attributes_DamageAdditionScale  0x15C
 #define OFFSET_Attributes_BuffWeaponDamageScale 0x178
+
+#define OFFSET_Weapon_GunFeelProfile           0x328
+#define OFFSET_GunFeel_VisualPitchScale        0x88
+#define OFFSET_GunFeel_VisualFollowRealRecoil  0x8C
+#define OFFSET_GunFeel_HipRecoilPitchNoise     0x90
+#define OFFSET_GunFeel_CrouchRecoilScale       0xB8
+#define OFFSET_GunFeel_HipRecoilPitchMax       0xBC
+#define OFFSET_GunFeel_HipRecoilYawScale       0xE4
+#define OFFSET_GunFeel_HipRecoilPitchMin       0x124
+#define OFFSET_GunFeel_AdsSpreadLimit          0x140
+#define OFFSET_GunFeel_AdsSpreadStart          0x144
+#define OFFSET_GunFeel_HipSpreadLimit          0x16C
+#define OFFSET_GunFeel_HipSpreadStart          0x170
+#define OFFSET_GunFeel_AdsRecoilYawNoise       0x18C
+#define OFFSET_GunFeel_AdsRecoilPitchNoise     0x190
+#define OFFSET_GunFeel_HipRecoilYawMin         0x194
+#define OFFSET_GunFeel_AdsRecoilYawMin         0x198
+#define OFFSET_GunFeel_AdsRecoilPitchMax       0x19C
+#define OFFSET_GunFeel_AdsRecoilPitchScale     0x1A8
+#define OFFSET_GunFeel_HipRecoilYawMax         0x1B4
+#define OFFSET_GunFeel_AdsRecoilYawScale       0x1D8
+#define OFFSET_GunFeel_AdsRecoilPitchMin       0x1DC
+#define OFFSET_GunFeel_AdsRecoilYawMax         0x1E0
+#define OFFSET_GunFeel_HipRecoilPitchScale     0x1E8
+#define OFFSET_GunFeel_VisualMaxPitch          0x1EC
+#define OFFSET_GunFeel_VisualMaxYaw            0x1F0
+#define OFFSET_GunFeel_VisualYawScale          0x210
+#define OFFSET_GunFeel_EnableRecoil            0x214
+#define OFFSET_GunFeel_EnableVisualRecoil      0x215
 
 #define RVA_GameVarDef_TypeInfo                0xBB4D1F8ULL
 #define OFFSET_GameVarDef_TypeInfoStatics      0xB8ULL

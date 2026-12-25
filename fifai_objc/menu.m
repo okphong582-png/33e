@@ -183,7 +183,7 @@ static NSDictionary *g_textAttrs20 = nil;
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
         [tb addGestureRecognizer:pan];
 
-        self.tabControl = [[UISegmentedControl alloc] initWithItems:@[@"ESP", @"Silent"]];
+        self.tabControl = [[UISegmentedControl alloc] initWithItems:@[@"ESP", @"Silent", @"Weapon"]];
         self.tabControl.frame = CGRectMake(10, 46, mw-20, 32);
         self.tabControl.selectedSegmentIndex = 0;
         self.tabControl.backgroundColor = THEME_FRAME;
@@ -212,6 +212,15 @@ static NSDictionary *g_textAttrs20 = nil;
         aimScroll.hidden = YES;
         self.aimView = aimScroll;
         [self.menuView addSubview:aimScroll];
+
+        UIScrollView *miscScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, scrollY, mw, scrollH)];
+        miscScroll.backgroundColor = [UIColor clearColor];
+        miscScroll.contentSize = CGSizeMake(mw, 340);
+        miscScroll.showsVerticalScrollIndicator = YES;
+        miscScroll.alwaysBounceVertical = YES;
+        miscScroll.hidden = YES;
+        self.miscView = miscScroll;
+        [self.menuView addSubview:miscScroll];
 
         CGFloat colW = (mw-30)/2.0;
 
@@ -287,6 +296,39 @@ static NSDictionary *g_textAttrs20 = nil;
 
         self.resetGuestBtn = [self chk:self.aimView x:12 y:300 w:mw-24 t:@"Reset acc khách" a:@selector(onResetGuestTapped)];
 
+        self.speedfireBtn = [self chk:self.miscView x:12 y:12 w:mw-24 t:@"Speedfire (No Hook)" a:@selector(onSpeedfireTapped)];
+        self.speedfireLbl = [[UILabel alloc] initWithFrame:CGRectMake(12, 42, mw-24, 16)];
+        self.speedfireLbl.text = [NSString stringWithFormat:@"Speedfire Level: %.1fx", g_speedfireLevel];
+        self.speedfireLbl.textColor = THEME_TEXT;
+        self.speedfireLbl.font = [UIFont boldSystemFontOfSize:11];
+        [self.miscView addSubview:self.speedfireLbl];
+        self.speedfireSlider = [[UISlider alloc] initWithFrame:CGRectMake(12, 60, mw-24, 28)];
+        self.speedfireSlider.minimumValue = 1.0; self.speedfireSlider.maximumValue = 5.0;
+        self.speedfireSlider.value = g_speedfireLevel;
+        self.speedfireSlider.minimumTrackTintColor = THEME_ACCENT;
+        self.speedfireSlider.maximumTrackTintColor = THEME_FRAME;
+        self.speedfireSlider.thumbTintColor = THEME_ACCENT;
+        [self.speedfireSlider addTarget:self action:@selector(speedfireChanged:) forControlEvents:UIControlEventValueChanged];
+        [self.miscView addSubview:self.speedfireSlider];
+
+        self.speedBtn = [self chk:self.miscView x:12 y:98 w:mw-24 t:@"Speed (No Hook)" a:@selector(onSpeedTapped)];
+        self.speedLbl = [[UILabel alloc] initWithFrame:CGRectMake(12, 128, mw-24, 16)];
+        self.speedLbl.text = [NSString stringWithFormat:@"Speed Level: %.1fx", g_speedLevel];
+        self.speedLbl.textColor = THEME_TEXT;
+        self.speedLbl.font = [UIFont boldSystemFontOfSize:11];
+        [self.miscView addSubview:self.speedLbl];
+        self.speedSlider = [[UISlider alloc] initWithFrame:CGRectMake(12, 146, mw-24, 28)];
+        self.speedSlider.minimumValue = 1.0; self.speedSlider.maximumValue = 3.0;
+        self.speedSlider.value = g_speedLevel;
+        self.speedSlider.minimumTrackTintColor = THEME_ACCENT;
+        self.speedSlider.maximumTrackTintColor = THEME_FRAME;
+        self.speedSlider.thumbTintColor = THEME_ACCENT;
+        [self.speedSlider addTarget:self action:@selector(speedChanged:) forControlEvents:UIControlEventValueChanged];
+        [self.miscView addSubview:self.speedSlider];
+
+        self.noReloadBtn = [self chk:self.miscView x:12 y:186 w:mw-24 t:@"No Reload (No Hook)" a:@selector(onNoReloadTapped)];
+        self.noRecoilBtn = [self chk:self.miscView x:12 y:218 w:mw-24 t:@"No Recoil (No Hook)" a:@selector(onNoRecoilTapped)];
+
         [self setCheck:self.checkESP on:NO];
         [self setCheck:self.espBoxBtn on:NO];
         [self setCheck:self.espLineBtn on:NO];
@@ -299,6 +341,10 @@ static NSDictionary *g_textAttrs20 = nil;
         [self setCheck:self.skipKnockedBtn on:g_skipKnocked];
         [self setCheck:self.wallCheckBtn on:g_wallCheck];
         [self setCheck:self.resetGuestBtn on:g_resetGuest];
+        [self setCheck:self.speedfireBtn on:g_speedfire];
+        [self setCheck:self.speedBtn on:g_speed];
+        [self setCheck:self.noReloadBtn on:g_noReload];
+        [self setCheck:self.noRecoilBtn on:g_noRecoil];
 
         self.menuView.hidden = YES;
 
@@ -327,11 +373,20 @@ static NSDictionary *g_textAttrs20 = nil;
     NSInteger idx = s.selectedSegmentIndex;
     self.espView.hidden  = (idx != 0);
     self.aimView.hidden  = (idx != 1);
+    self.miscView.hidden = (idx != 2);
 }
 
 - (void)fovChanged:(UISlider *)s       { g_fov = s.value; }
 - (void)hsRateChanged:(UISlider *)s    { g_silentHSRate = s.value; }
 - (void)espDistChanged:(UISlider *)s   { g_maxDist = s.value; }
+- (void)speedfireChanged:(UISlider *)s {
+    g_speedfireLevel = s.value;
+    self.speedfireLbl.text = [NSString stringWithFormat:@"Speedfire Level: %.1fx", g_speedfireLevel];
+}
+- (void)speedChanged:(UISlider *)s {
+    g_speedLevel = s.value;
+    self.speedLbl.text = [NSString stringWithFormat:@"Speed Level: %.1fx", g_speedLevel];
+}
 - (void)bodyPartChanged:(UISegmentedControl *)s { g_aimBodyPart = (AimBodyPart)s.selectedSegmentIndex; }
 
 - (UIButton *)chk:(UIView *)p x:(CGFloat)x y:(CGFloat)y w:(CGFloat)w t:(NSString *)t a:(SEL)a {
@@ -395,6 +450,11 @@ static NSDictionary *g_textAttrs20 = nil;
         });
     }
 }
+
+- (void)onSpeedfireTapped { g_speedfire = !g_speedfire; [self setCheck:self.speedfireBtn on:g_speedfire]; }
+- (void)onSpeedTapped     { g_speed = !g_speed;         [self setCheck:self.speedBtn on:g_speed]; }
+- (void)onNoReloadTapped  { g_noReload = !g_noReload;   [self setCheck:self.noReloadBtn on:g_noReload]; }
+- (void)onNoRecoilTapped  { g_noRecoil = !g_noRecoil;   [self setCheck:self.noRecoilBtn on:g_noRecoil]; }
 
 - (void)closeMenu { self.menuView.hidden = YES; self.floatingBtn.hidden = NO; }
 - (void)openMenu  { self.menuView.hidden = NO;  self.floatingBtn.hidden = YES; }

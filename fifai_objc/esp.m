@@ -23,6 +23,8 @@ AimBodyPart g_aimBodyPart = AimBodyPartHead;
 BOOL g_skipKnocked = YES;
 BOOL g_wallCheck = YES;
 BOOL g_resetGuest = NO;
+BOOL g_speedfire = NO, g_speed = NO, g_noReload = NO, g_noRecoil = NO;
+float g_speedfireLevel = 2.0f, g_speedLevel = 1.5f;
 float g_maxDist = 250.0f;
 float g_uScreenW = 1920.0f;
 float g_uScreenH = 1080.0f;
@@ -489,6 +491,83 @@ static float BodyPartOffsetY(int part) {
     return -0.45f;
 }
 
+static void applyNoHookMods(uintptr_t localPlayerPtr) {
+    static BOOL prevSpeedfire = NO, prevSpeed = NO, prevNoReload = NO;
+    uintptr_t attrs = *(uintptr_t*)(localPlayerPtr + OFFSET_Player_Attributes);
+    if (IsValidPtr(attrs)) {
+        if (g_speedfire) {
+            float scale = 1.0f / (g_speedfireLevel > 1.0f ? g_speedfireLevel : 1.0f);
+            if (scale < 0.1f) scale = 0.1f;
+            *(float*)(attrs + OFFSET_Attributes_FireIntervalScale)    = scale;
+            *(float*)(attrs + OFFSET_Attributes_FireIntervalScaleTwo) = scale;
+            prevSpeedfire = YES;
+        } else if (prevSpeedfire) {
+            *(float*)(attrs + OFFSET_Attributes_FireIntervalScale)    = 1.0f;
+            *(float*)(attrs + OFFSET_Attributes_FireIntervalScaleTwo) = 1.0f;
+            prevSpeedfire = NO;
+        }
+
+        if (g_speed) {
+            float spd = g_speedLevel >= 1.0f ? g_speedLevel : 1.0f;
+            *(float*)(attrs + OFFSET_Attributes_RunSpeedUpScale) = spd;
+            *(float*)(attrs + OFFSET_Attributes_MoveSpeedScale)  = spd;
+            prevSpeed = YES;
+        } else if (prevSpeed) {
+            *(float*)(attrs + OFFSET_Attributes_RunSpeedUpScale) = 1.0f;
+            *(float*)(attrs + OFFSET_Attributes_MoveSpeedScale)  = 1.0f;
+            prevSpeed = NO;
+        }
+
+        if (g_noReload) {
+            *(uint8_t*)(attrs + OFFSET_Attributes_ReloadNoConsume) = 1;
+            *(uint8_t*)(attrs + OFFSET_Attributes_ShootNoReload)   = 1;
+            *(float*)(attrs + OFFSET_Attributes_ReloadScale)       = 0.01f;
+            prevNoReload = YES;
+        } else if (prevNoReload) {
+            *(uint8_t*)(attrs + OFFSET_Attributes_ReloadNoConsume) = 0;
+            *(uint8_t*)(attrs + OFFSET_Attributes_ShootNoReload)   = 0;
+            *(float*)(attrs + OFFSET_Attributes_ReloadScale)       = 1.0f;
+            prevNoReload = NO;
+        }
+    }
+
+    if (g_noRecoil) {
+        uintptr_t weapon = *(uintptr_t*)(localPlayerPtr + OFFSET_Player_ActiveWeapon);
+        if (IsValidPtr(weapon)) {
+            uintptr_t feel = *(uintptr_t*)(weapon + OFFSET_Weapon_GunFeelProfile);
+            if (IsValidPtr(feel)) {
+                *(uint8_t*)(feel + OFFSET_GunFeel_EnableRecoil)       = 0;
+                *(uint8_t*)(feel + OFFSET_GunFeel_EnableVisualRecoil) = 0;
+                *(float*)(feel + OFFSET_GunFeel_VisualPitchScale)     = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_VisualFollowRealRecoil) = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_HipRecoilPitchNoise)  = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_CrouchRecoilScale)    = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_HipRecoilPitchMax)    = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_HipRecoilYawScale)    = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_HipRecoilPitchMin)    = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsSpreadLimit)       = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsSpreadStart)       = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_HipSpreadLimit)       = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_HipSpreadStart)       = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsRecoilYawNoise)    = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsRecoilPitchNoise)  = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_HipRecoilYawMin)      = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsRecoilYawMin)      = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsRecoilPitchMax)    = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsRecoilPitchScale)  = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_HipRecoilYawMax)      = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsRecoilYawScale)    = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsRecoilPitchMin)    = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_AdsRecoilYawMax)      = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_HipRecoilPitchScale)  = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_VisualMaxPitch)       = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_VisualMaxYaw)         = 0.0f;
+                *(float*)(feel + OFFSET_GunFeel_VisualYawScale)       = 0.0f;
+            }
+        }
+    }
+}
+
 static void pollTick(void) {
     @autoreleasepool {
     @try {
@@ -586,6 +665,8 @@ static void pollTick(void) {
             g_silentMyPawn = 0; g_silentTargetPawn = 0;
             return;
         }
+
+        applyNoHookMods(localPlayerPtr);
 
         void* closestEnemy = NULL;
         float minScreenDist = 9999.0f;
