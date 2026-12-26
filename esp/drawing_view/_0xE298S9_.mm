@@ -1119,7 +1119,6 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
         const uint64_t hitOffsets[] = {
             kPlayerViewHitInfo,
             kPlayerTouchHitInfo,
-            kLastAimingInfoFromWeapon,
         };
         for (uint64_t hoff : hitOffsets) {
             const uint64_t infoPtr = ReadAddr<uint64_t>(local + hoff);
@@ -1160,24 +1159,6 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
         const Vector3 activeBody = vectorModeOn ? targetHead : targetBody;
         stats.aimState = SilentAimUpdate(Moudule_Base, match, local,
             activeTarget, targetHead, activeBody, magicPercent, stats.scoping);
-        if (activeTarget && std::isfinite(myLoc.x) && std::isfinite(targetHead.x)) {
-            const Vector3 rawDir = targetHead - myLoc;
-            const float mag = Vector3::Magnitude(rawDir);
-            if (std::isfinite(mag) && mag > 0.001f) {
-                const Vector3 rayDir = rawDir * (1.0f / mag);
-                const uint64_t infoOffsets[] = {
-                    kLastAimingInfoFromWeapon,
-                    kLastAimingInfoFromWeaponBackup,
-                    kLastAimingInfoFromWeaponAdjusted,
-                };
-                for (uint64_t infoOff : infoOffsets) {
-                    const uint64_t infoPtr = ReadAddr<uint64_t>(local + infoOff);
-                    if (!isVaildPtr(infoPtr)) continue;
-                    WriteAddr<Vector3>(infoPtr + kRayDir, rayDir);
-                    WriteAddr<Vector3>(infoPtr + kStartPosition, myLoc);
-                }
-            }
-        }
         AutoFireClear();
         silentFrame.published = true;
         gAimLockTarget = activeTarget;
