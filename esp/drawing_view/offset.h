@@ -81,3 +81,9 @@
 #define kPlayerAttributes       MIZZE_PLAYER_768
 #define kShootNoReload          0x111
 #define kFastFireOff            0x258 // PlayerAttributes.FireIntervalScale (float)
+
+#define kLastAimingInfoFromWeapon         OFF64(0xF18)
+#define kLastAimingInfoFromWeaponBackup   OFF64(0xF20)
+#define kLastAimingInfoFromWeaponAdjusted OFF64(0xF28)
+#define kRayDir                           OFF64(0x40)
+#define kStartPosition                    OFF64(0x4C)
