@@ -81,7 +81,7 @@ static inline void MizzeSetVectorAim(BOOL enabled) {
         const BOOL neck = ESPPrefsBool(@"AimVectorNeck", NO);
         ESPPrefsSetBool(@"SilentAim", NO);
         ESPPrefsSetFloat(@"AimType", static_cast<int>(neck ? AimModePolicy::Type::Neck : AimModePolicy::Type::Head));
-        ESPPrefsSetFloat(@"AimActivation", static_cast<int>(AimModePolicy::Activation::Always));
+        ESPPrefsSetFloat(@"AimActivation", static_cast<int>(AimModePolicy::Activation::Fire));
     } else {
         ESPPrefsSetFloat(@"AimActivation", static_cast<int>(AimModePolicy::Activation::Off));
     }

@@ -1124,48 +1124,29 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
         return stats;
     }
 
-    SilentAimSetEnabled(false);
-    if (triggerActive && selection.target) {
-        const uint64_t finalTarget = selection.target;
-        const Vector3  finalHead   = targetHead;
-        stats.aimState = 5;
-        if (getAimVisibility(finalTarget) &&
-            get_CurHP(finalTarget) > 0 && !get_IsKnockedDown(finalTarget) &&
-            get_CurHP(local) > 0 && !get_IsKnockedDown(local)) {
-            const Vector3 direction = finalHead - myLoc;
-            if (Vector3::SqrMagnitude(direction) > 0.0001f) {
-                const Quaternion targetRot = Quaternion::Normalized(
-                    Quaternion::LookRotation(direction, Vector3::Up()));
-                if (std::isfinite(targetRot.x) && std::isfinite(targetRot.y) &&
-                    std::isfinite(targetRot.z) && std::isfinite(targetRot.w)) {
-                    stats.aimState = 3;
-                    if (!gAimSmoothedValid || previousTarget != finalTarget) {
-                        const bool readRotation = _read(static_cast<long>(local + kAimRotation), &gAimSmoothed, sizeof(gAimSmoothed));
-                        const float norm = Quaternion::Norm(gAimSmoothed);
-                        if (!readRotation || !std::isfinite(norm) || norm < 0.0001f || norm > 10000.0f)
-                            gAimSmoothed = targetRot;
-                        else gAimSmoothed = Quaternion::Normalized(gAimSmoothed);
-                        gAimSmoothedValid = true;
-                    }
-                    const float dt     = gBalancedRender ? (1.0f/30.0f) : (1.0f/60.0f);
-                    const float maxRad = gAimSpeed * Deg2Rad * dt;
-                    gAimSmoothed = Quaternion::RotateTowards(gAimSmoothed, targetRot, maxRad);
-                    if (std::isfinite(gAimSmoothed.x) && std::isfinite(gAimSmoothed.y) &&
-                        std::isfinite(gAimSmoothed.z) && std::isfinite(gAimSmoothed.w) &&
-                        WriteAddr<Quaternion>(local + kAimRotation, gAimSmoothed)) {
-                        stats.aimState = 4;
-                        gAimLockTarget = finalTarget;
-                        gAimLockedHead = finalHead;
-                    }
-                }
-            }
-        }
-    } else {
+    const bool vectorModeOn = (gAimType != AimModePolicy::Type::Silent) &&
+        (gAimActivation != AimModePolicy::Activation::Off);
+    if (vectorModeOn) {
+        SilentAimSetEnabled(true);
+        const uint64_t activeTarget = (triggerActive && !get_IsKnockedDown(local)) ? selection.target : 0;
+        stats.aimState = SilentAimUpdate(Moudule_Base, match, local,
+            activeTarget, targetHead, targetHead, 100u, stats.scoping);
+        AutoFireClear();
+        silentFrame.published = true;
+        gAimLockTarget = activeTarget;
+        gAimLockedHead = activeTarget ? targetHead : Vector3{};
         gAimSmoothedValid = false;
+#ifdef MIZZE_KERNEL_BACKEND
+        RecordKernelAimFrame(stats, activeTarget != 0);
+#endif
+        return stats;
     }
 
+    SilentAimSetEnabled(false);
+    gAimSmoothedValid = false;
+
 #ifdef MIZZE_KERNEL_BACKEND
-    RecordKernelAimFrame(stats, selection.target != 0);
+    RecordKernelAimFrame(stats, false);
 #endif
     return stats;
 }
