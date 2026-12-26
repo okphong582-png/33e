@@ -176,7 +176,7 @@ void ESPSyncFromPrefs(void) {
         legacyModesAvailable && ESPPrefsBool(@"FakeLag", NO), ESPPrefsFloat(@"FlyHeight", PlayerModesControl::DefaultHeight));
     PlayerModesSetSpin(legacyModesAvailable && ESPPrefsBool(@"VisualSpin", NO), ESPPrefsFloat(@"VisualSpinSpeed",0.5f));
     showFov       = ESPPrefsBool(@"ShowFov", YES);
-    fovPercent    = ESPPrefsFloat(@"FovSize", 40);
+    fovPercent    = ESPPrefsFloat(@"SilentFovSize", 18);
     gBalancedRender = ESPPrefsBool(@"BalancedRender", NO);
     silentFovPercent = ESPPrefsFloat(@"SilentFovSize", 18);
     silentAutoConfig = ESPPrefsBool(@"SilentAutoConfig", YES);
@@ -188,7 +188,7 @@ void ESPSyncFromPrefs(void) {
     gNoReload = legacyModesAvailable && (gAutoFire || ESPPrefsBool(@"ShootNoReload", NO));
     gFastFire = legacyModesAvailable && !gAutoFire && ESPPrefsBool(@"FastFire", NO);
     SyncWeaponFeatureSwitches(Moudule_Base, gNoReload, gFastFire, gAutoFire);
-    gAimSpeed       = ESPPrefsFloat(@"AimSpeed", 180.0f);
+    gAimSpeed       = ESPPrefsFloat(@"AimSpeed", 720.0f);
     gESPMaxDistance = ESPPrefsFloat(@"ESPMaxDistance", 150.0f);
     if (!std::isfinite(gESPMaxDistance)) gESPMaxDistance = 150;
     if (gESPMaxDistance < 30.0f)  gESPMaxDistance = 30.0f;
@@ -1105,34 +1105,65 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
             self.aimAssistLayer.path=line.CGPath;
         }
     }
-    if (isSilentAim || triggerActive) {
+    if (isSilentAim) {
         SilentAimSetEnabled(true);
-        const uint64_t activeTarget = isSilentAim ? silentSelection.target : selection.target;
-        const Vector3 activeBody = isSilentAim ? targetBody : targetHead;
-        const uint32_t usePercent = isSilentAim ? silentHeadPercent : 100u;
         stats.aimState = SilentAimUpdate(Moudule_Base, match, local,
-            get_IsKnockedDown(local) ? 0 : activeTarget, targetHead, activeBody,
-            usePercent, stats.scoping);
-        if (gAutoFire && isSilentAim)
+            get_IsKnockedDown(local) ? 0 : silentSelection.target, targetHead, targetBody,
+            silentHeadPercent, stats.scoping);
+        if (gAutoFire)
             stats.autoFireState = AutoFireUpdate(Moudule_Base, match, local,
                 stats.aimState == 8 ? silentSelection.target : 0,
                 myLoc, targetHead, targetBody, silentHeadPercent, gAutoSwap);
         else AutoFireClear();
         silentFrame.published = true;
-        gAimLockTarget = activeTarget;
-        gAimLockedHead = activeTarget ? targetHead : Vector3{};
+        gAimLockTarget = silentSelection.target;
         gAimSmoothedValid = false;
 #ifdef MIZZE_KERNEL_BACKEND
-        RecordKernelAimFrame(stats, activeTarget != 0);
+        RecordKernelAimFrame(stats, silentSelection.target != 0);
 #endif
         return stats;
     }
 
     SilentAimSetEnabled(false);
-    gAimSmoothedValid = false;
+    if (triggerActive && selection.target) {
+        const uint64_t finalTarget = selection.target;
+        const Vector3  finalHead   = targetHead;
+        stats.aimState = 5;
+        if (getAimVisibility(finalTarget) &&
+            get_CurHP(finalTarget) > 0 && !get_IsKnockedDown(finalTarget) &&
+            get_CurHP(local) > 0 && !get_IsKnockedDown(local)) {
+            const Vector3 direction = finalHead - myLoc;
+            if (Vector3::SqrMagnitude(direction) > 0.0001f) {
+                const Quaternion targetRot = Quaternion::Normalized(
+                    Quaternion::LookRotation(direction, Vector3::Up()));
+                if (std::isfinite(targetRot.x) && std::isfinite(targetRot.y) &&
+                    std::isfinite(targetRot.z) && std::isfinite(targetRot.w)) {
+                    stats.aimState = 3;
+                    if (!gAimSmoothedValid || previousTarget != finalTarget) {
+                        const bool readRotation = _read(static_cast<long>(local + kAimRotation), &gAimSmoothed, sizeof(gAimSmoothed));
+                        const float norm = Quaternion::Norm(gAimSmoothed);
+                        if (!readRotation || !std::isfinite(norm) || norm < 0.0001f || norm > 10000.0f)
+                            gAimSmoothed = targetRot;
+                        else gAimSmoothed = Quaternion::Normalized(gAimSmoothed);
+                        gAimSmoothedValid = true;
+                    }
+                    const float dt     = gBalancedRender ? (1.0f/30.0f) : (1.0f/60.0f);
+                    const float maxRad = gAimSpeed * Deg2Rad * dt;
+                    gAimSmoothed = Quaternion::RotateTowards(gAimSmoothed, targetRot, maxRad);
+                    if (WriteAddr<Quaternion>(local + kAimRotation, gAimSmoothed)) {
+                        stats.aimState = WriteAddr<Quaternion>(local + kAimRotationAux, gAimSmoothed) ? 4 : 6;
+                        gAimLockTarget = finalTarget;
+                        gAimLockedHead = finalHead;
+                    }
+                }
+            }
+        }
+    } else {
+        gAimSmoothedValid = false;
+    }
 
 #ifdef MIZZE_KERNEL_BACKEND
-    RecordKernelAimFrame(stats, false);
+    RecordKernelAimFrame(stats, selection.target != 0);
 #endif
     return stats;
 }
