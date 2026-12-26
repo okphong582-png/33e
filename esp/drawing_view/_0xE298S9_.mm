@@ -1150,8 +1150,10 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
                     const float dt     = gBalancedRender ? (1.0f/30.0f) : (1.0f/60.0f);
                     const float maxRad = gAimSpeed * Deg2Rad * dt;
                     gAimSmoothed = Quaternion::RotateTowards(gAimSmoothed, targetRot, maxRad);
-                    if (WriteAddr<Quaternion>(local + kAimRotation, gAimSmoothed)) {
-                        stats.aimState = WriteAddr<Quaternion>(local + kAimRotationAux, gAimSmoothed) ? 4 : 6;
+                    if (std::isfinite(gAimSmoothed.x) && std::isfinite(gAimSmoothed.y) &&
+                        std::isfinite(gAimSmoothed.z) && std::isfinite(gAimSmoothed.w) &&
+                        WriteAddr<Quaternion>(local + kAimRotation, gAimSmoothed)) {
+                        stats.aimState = 4;
                         gAimLockTarget = finalTarget;
                         gAimLockedHead = finalHead;
                     }

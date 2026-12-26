@@ -470,14 +470,14 @@ static inline UIColor *FHeaderBg() { return [UIColor colorWithRed:0.96 green:0.9
         MizzeSetSilentAim(box.on);
         ESPClearAimLock();
         ESPSyncFromPrefs();
-        [self buildPage];
+        dispatch_async(dispatch_get_main_queue(), ^{ [self buildPage]; });
         return;
     }
     if ([aimMode isEqualToString:@"vector"]) {
         MizzeSetVectorAim(box.on);
         ESPClearAimLock();
         ESPSyncFromPrefs();
-        [self buildPage];
+        dispatch_async(dispatch_get_main_queue(), ^{ [self buildPage]; });
         return;
     }
     if (isSilent) {
