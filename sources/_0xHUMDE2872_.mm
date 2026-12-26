@@ -1,6 +1,3 @@
-#import "MizzeLeaseAccess.h"
-#import "MizzeStreamer.h"
-#import <QuartzCore/QuartzCore.h>
 // HUDMainApplicationDelegate.mm - FULL CODE HOÀN CHỈNH
 
 #import <UIKit/UIKit.h>
@@ -18,9 +15,6 @@
 
 #import "../esp/Core/pid.h"
 #import "HUDHelper.h"
-#import "MizzeLicense.h"
-#include "MizzeStartPolicy.h"
-#include "MizzeHUDWindowPolicy.h"
 
 
 #import "UIView+SecureView.h"
@@ -83,8 +77,6 @@
 static __weak HUDMainApplicationDelegate *_sharedHUDDelegate = nil;
 
 BOOL HUDFloatButtonHandleTouch(CGPoint screenPoint, UITouchPhase phase, NSInteger pointerId) {
-    if(!MizzeStreamerAllowOverlay())return NO;
-    MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeMenu,&access);if(!MizzeAccessValid(access,MizzeMenu,MizzeLeaseNow()))return NO;
     HUDMainApplicationDelegate *d = _sharedHUDDelegate;
     if (!d) return NO;
     return [d handleTouchAtScreenPoint:screenPoint phase:phase pointerId:pointerId];
@@ -95,10 +87,6 @@ BOOL HUDFloatButtonHandleTouch(CGPoint screenPoint, UITouchPhase phase, NSIntege
     _0xB1872A2 *_menuView;
     FBSOrientationObserver *_orientationObserver;
     UIInterfaceOrientation _currentOrientation;
-    NSTimer *_hostingTimer,*_licenseWatch;
-    unsigned int _registeredContext;
-    BOOL _hudReady;
-    MizzeHUDWindowPolicy::Host _host;
 }
 
 @property (nonatomic, assign) UIInterfaceOrientation currentOrientation;
@@ -299,14 +287,14 @@ self.window.bounds = targetFrame;
     espView.translatesAutoresizingMaskIntoConstraints = NO;
     espView.backgroundColor = [UIColor clearColor];
     espView.userInteractionEnabled = NO;
-    [espView hideViewFromCapture:MizzeStreamerEnabled()];
+    [espView hideViewFromCapture:ESPPrefsBool(@"AnLive", NO)];
     
     UIView *containerView = container.view;
     [containerView addSubview:espView];
     
     // Menu View
     _0xB1872A2 *menuView = [[_0xB1872A2 alloc] initWithFrame:CGRectZero];
-    [menuView hideViewFromCapture:MizzeStreamerEnabled()];
+    [menuView hideViewFromCapture:ESPPrefsBool(@"AnLive", NO)];
     menuView.translatesAutoresizingMaskIntoConstraints = NO;
     menuView.userInteractionEnabled = YES;
     menuView.onExitHUDRequested = ^{
@@ -328,18 +316,15 @@ self.window.bounds = targetFrame;
     ]];
     
     // Tạo Window
-    self.window = MizzeCreateHUDWindow();
-    if(!self.window){RequestExitHUDWithMessage(@"Không tạo được cửa sổ hệ thống cho menu trên iOS này (window-backend).");return;}
+    self.window = [[HUDMainWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
 
 
 
     [self.window setRootViewController:container];
     self.window.backgroundColor = [UIColor clearColor];
     self.window.windowLevel = 10000010.0;
-    self.window.hidden = YES;
-    self.window.alpha = 0;
+    self.window.hidden = NO;
     [self.window makeKeyAndVisible];
-    MizzeStreamerAttachWindow(self.window);
     menuView.hidden = NO;
     menuView.alpha = 1.0;
     menuView.userInteractionEnabled = YES;
@@ -362,75 +347,41 @@ self.window.bounds = targetFrame;
 }
 
 - (void)restoreWindowHosting {
- if(!self.window||_hostingTimer)return;
- _hudReady=NO;_host.Reset();_registeredContext=0;
- MizzeStreamerSetWindowHosted(NO);self.window.alpha=0;
- MizzeLicenseBegin();
- const BOOL nativeBinding=MizzeHUDUsesNativeBinding(self.window);
- if(!nativeBinding&&!_windowHostingController)_windowHostingController=[[objc_getClass("SBSAccessibilityWindowHostingController") alloc]init];
- SEL registration=NSSelectorFromString(@"registerWindowWithContextID:atLevel:");
- if(!nativeBinding&&![_windowHostingController respondsToSelector:registration]){RequestExitHUDWithMessage(@"iOS này không hỗ trợ hiển thị cửa sổ menu.");return;}
- const double until=NSProcessInfo.processInfo.systemUptime+MizzeStartPolicy::HostingTimeout;
- __weak __typeof__(self) weakSelf=self;
- _hostingTimer=[NSTimer timerWithTimeInterval:.15 repeats:YES block:^(NSTimer *timer){
-  __strong __typeof__(weakSelf) owner=weakSelf;if(!owner){[timer invalidate];return;}
-  if(NSProcessInfo.processInfo.systemUptime>=until){[timer invalidate];owner->_hostingTimer=nil;RequestExitHUDWithMessage(nativeBinding?@"UIKit chưa gắn được cửa sổ menu (native-root-bind).":@"Chưa mở được nút nổi. Kiểm tra kết nối và xác minh lại key.");return;}
-  UIWindow *window=owner.window;window.alpha=0;window.userInteractionEnabled=NO;
-  if(window.hidden)[window makeKeyAndVisible];
-  [window.rootViewController.view setNeedsLayout];[window.rootViewController.view layoutIfNeeded];[window layoutIfNeeded];[CATransaction flush];
-  unsigned int context=[window _contextId];
-  const double now=NSProcessInfo.processInfo.systemUptime;owner->_host.Observe(context,now);
-  if(!context||CGRectIsEmpty(window.bounds)||CGRectIsEmpty(window.rootViewController.view.bounds)){HUDMarkStage(@"Đang tạo cửa sổ nút nổi…");return;}
-  if(nativeBinding&&!MizzeHUDNativeBindingReady(window)){HUDMarkStage(@"Đang gắn cửa sổ hệ thống…");return;}
-  if(owner->_host.NeedsRegistration()){
-   if(nativeBinding){owner->_host.DidRegister();owner->_registeredContext=context;}
-   else {
-   double level=window.windowLevel;NSMethodSignature *signature=[owner->_windowHostingController methodSignatureForSelector:registration];
-   if(!signature||signature.numberOfArguments!=4){RequestExitHUDWithMessage(@"Không xác định được cách hiển thị nút nổi trên iOS này.");return;}
-   NSInvocation *call=[NSInvocation invocationWithMethodSignature:signature];[call setTarget:owner->_windowHostingController];[call setSelector:registration];
-   const char *contextType=[signature getArgumentTypeAtIndex:2],*levelType=[signature getArgumentTypeAtIndex:3];
-   unsigned long long wideContext=context;float floatLevel=(float)level;
-   if(contextType[0]=='I'||contextType[0]=='i')[call setArgument:&context atIndex:2];
-   else if(contextType[0]=='Q'||contextType[0]=='q')[call setArgument:&wideContext atIndex:2];
-   else{RequestExitHUDWithMessage(@"iOS này chưa hỗ trợ kiểu cửa sổ nút nổi.");return;}
-   if(levelType[0]=='d')[call setArgument:&level atIndex:3];
-   else if(levelType[0]=='f')[call setArgument:&floatLevel atIndex:3];
-   else{RequestExitHUDWithMessage(@"iOS này chưa hỗ trợ mức hiển thị nút nổi.");return;}
-   @try{[call invoke];owner->_host.DidRegister();owner->_registeredContext=context;}@catch(NSException *exception){HUDMarkStage(@"Chưa gắn được cửa sổ nút nổi…");return;}
-  }
-   }
-  MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeMenu,&access);
-  const BOOL licensed=MizzeAccessValid(access,MizzeMenu,MizzeLeaseNow());
-  if(!licensed){if(MizzeLicenseHUDState()==MizzeHUDState::Revoked&&!MizzeLicenseRecovering()){RequestExitHUDWithMessage(MizzeLicenseMessage());return;}HUDMarkStage(MizzeLicenseRecovering()?@"Đang xác minh phiên cho nút nổi…":MizzeLicenseMessage());return;}
-  const BOOL content=owner->_menuView&&owner->_menuView.superview!=nil;
-  if(!owner->_host.Ready(licensed,content,now)){HUDMarkStage(@"Đang ổn định cửa sổ nút nổi…");return;}
-  // Capture flags were applied on attach/mode change, before registration.
-  // Do not attach or rewrite layer masks on this polling path.
-  MizzeStreamerSetWindowHosted(YES);window.alpha=1;MizzeStreamerRefresh();
-  [CATransaction flush];
-  if([window _contextId]!=owner->_registeredContext){MizzeStreamerSetWindowHosted(NO);window.alpha=0;owner->_host.Observe([window _contextId],now);return;}
-  if(window.hidden||window.alpha<=0)return;
-  [window.rootViewController.view bringSubviewToFront:owner->_menuView];[owner->_menuView setNeedsLayout];[owner->_menuView layoutIfNeeded];
-  owner->_hudReady=YES;HUDMarkReady();[timer invalidate];owner->_hostingTimer=nil;
-  if(!owner->_licenseWatch){
-   owner->_licenseWatch=[NSTimer timerWithTimeInterval:.25 repeats:YES block:^(NSTimer *watch){
-    __strong __typeof__(weakSelf) currentOwner=weakSelf;if(!currentOwner){[watch invalidate];return;}
-    MizzeLeaseAccess current{};MizzeLicenseCopyAccess(MizzeMenu,&current);
-    if(!MizzeAccessValid(current,MizzeMenu,MizzeLeaseNow())){
-     MizzeStreamerSetWindowHosted(NO);currentOwner.window.alpha=0;currentOwner->_hudReady=NO;
-     [watch invalidate];currentOwner->_licenseWatch=nil;
-     if(MizzeLicenseRecovering()){HUDMarkRecovering();[currentOwner restoreWindowHosting];return;}
-     RequestExitHUDWithMessage(MizzeLicenseMessage());return;
+    if (!self.window) return;
+    self.window.hidden = NO;
+    [self.window makeKeyAndVisible];
+    if (self.window.rootViewController && self.window.rootViewController.view) {
+        UIView *front=_menuView;
+        if(front)[self.window.rootViewController.view bringSubviewToFront:front];
     }
-    if([currentOwner.window _contextId]!=currentOwner->_registeredContext||(MizzeHUDUsesNativeBinding(currentOwner.window)&&!MizzeHUDNativeBindingReady(currentOwner.window))){currentOwner->_hudReady=NO;HUDMarkRecovering();[currentOwner restoreWindowHosting];return;}
-    currentOwner.window.alpha=1;MizzeStreamerRefresh();
-   }];[[NSRunLoop mainRunLoop]addTimer:owner->_licenseWatch forMode:NSRunLoopCommonModes];
-  }
- }];[[NSRunLoop mainRunLoop]addTimer:_hostingTimer forMode:NSRunLoopCommonModes];
+    [_menuView setNeedsLayout];
+    [_menuView layoutIfNeeded];
+    
+    _windowHostingController = [[objc_getClass("SBSAccessibilityWindowHostingController") alloc] init];
+    SEL registration = NSSelectorFromString(@"registerWindowWithContextID:atLevel:");
+    if (![_windowHostingController respondsToSelector:registration]) {
+        RequestExitHUDWithMessage(@"iOS này không hỗ trợ hiển thị cửa sổ menu.");
+        return;
+    }
+    unsigned int _contextId = [self.window _contextId];
+    if (_contextId == 0) {
+        [self.window layoutIfNeeded];
+        _contextId = [self.window _contextId];
+    }
+    double windowLevel = [self.window windowLevel];
+    NSMethodSignature *signature = [NSMethodSignature signatureWithObjCTypes:"v@:Id"];
+    if (signature) {
+        NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+        [invocation setTarget:_windowHostingController];
+        [invocation setSelector:registration];
+        [invocation setArgument:&_contextId atIndex:2];
+        [invocation setArgument:&windowLevel atIndex:3];
+        [invocation invoke];
+    }
+    HUDMarkReady();
 }
 
 - (void)dealloc {
-    [_hostingTimer invalidate];[_licenseWatch invalidate];
     [_orientationObserver invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }

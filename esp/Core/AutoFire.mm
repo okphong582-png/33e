@@ -1,5 +1,3 @@
-#include "MizzeLeaseAccess.h"
-#import <QuartzCore/QuartzCore.h>
 #include "GameOffsets.h"
 #include "AutoFire.h"
 #include "SilentAim.h"
@@ -20,26 +18,26 @@
 #include <vector>
 extern "C" const unsigned char AutoFireRemoteStart[], AutoFireRemoteEnd[];
 namespace {
-const uint64_t Getter=GameOffsets::Rva(0x5616118), Start=GameOffsets::Rva(0x5C179E8), Stop=GameOffsets::Rva(0x5C222EC);
+constexpr uint64_t Getter=GameOffsets::Rva(0x5616118), Start=GameOffsets::Rva(0x5C179E8), Stop=GameOffsets::Rva(0x5C222EC);
 // Weapon.LDKCJEMDAMC() returns the current fire interval, including attributes
 // and weapon type. POFKDNELDJL.IPFONNHEKFA compares accumulated dt against it
 // before each virtual-182 shot (0x5BA4054..0x5BA40A4).
-const uint64_t Interval=GameOffsets::Rva(0x5BF3B0C);
+constexpr uint64_t Interval=GameOffsets::Rva(0x5BF3B0C);
 // Unity's standard Raycast overload, not the game's ExtraMask extension.
-const uint64_t Raycast=GameOffsets::Rva(0x8DE4904), HitCollider=GameOffsets::Rva(0x8DF0730);
-const uint64_t ComponentTransform=GameOffsets::Rva(0x8D59C2C), IsChild=GameOffsets::Rva(0x8D6ECE0), RootTransform=GameOffsets::Rva(0x56182FC);
-const uint64_t FireEffect=GameOffsets::Rva(0x56AC3A8), EffectSlot=0x138+182*16;
-const uint64_t Tracer=GameOffsets::Rva(0x5C76890), TracerSlot=0x138+5*16;
-const uint64_t MetadataInit=GameOffsets::Rva(0xA11121C), TracerTypeInfo=GameOffsets::Rva(0xBB4BEC8);
-const uint64_t ShotPresentation=GameOffsets::Rva(0x5C22FA8), ShotHit=GameOffsets::Rva(0x5C23B54);
+constexpr uint64_t Raycast=GameOffsets::Rva(0x8DE4904), HitCollider=GameOffsets::Rva(0x8DF0730);
+constexpr uint64_t ComponentTransform=GameOffsets::Rva(0x8D59C2C), IsChild=GameOffsets::Rva(0x8D6ECE0), RootTransform=GameOffsets::Rva(0x56182FC);
+constexpr uint64_t FireEffect=GameOffsets::Rva(0x56AC3A8), EffectSlot=0x138+182*16;
+constexpr uint64_t Tracer=GameOffsets::Rva(0x5C76890), TracerSlot=0x138+5*16;
+constexpr uint64_t MetadataInit=GameOffsets::Rva(0xA11121C), TracerTypeInfo=GameOffsets::Rva(0xBB4BEC8);
+constexpr uint64_t ShotPresentation=GameOffsets::Rva(0x5C22FA8), ShotHit=GameOffsets::Rva(0x5C23B54);
 // Player.PostUpdate calls the current weapon's MAMFDNEJAPF(float,float)
 // through virtual slot 28 at 0x569C4E8. Player.OnUpdate is also called
 // directly, so replacing its virtual slot can install a callback with no ticks.
-const uint64_t UpdateSlot=0x138+28*16, StartSlot=0x138+182*16, StopSlot=0x138+213*16;
+constexpr uint64_t UpdateSlot=0x138+28*16, StartSlot=0x138+182*16, StopSlot=0x138+213*16;
 struct UpdateFingerprint { uint64_t offset; uint32_t hash; };
 // Slot-28 implementations whose start/stop slots use the verified methods
 // in the supplied 1.132.1 IPA. Each has the same two-float ABI.
-const UpdateFingerprint weaponUpdates[] = {
+constexpr UpdateFingerprint weaponUpdates[] = {
     {GameOffsets::Rva(0x5C14594),0x3D459FF7}, {GameOffsets::Rva(0x5C4552C),0x41E95E11}, {GameOffsets::Rva(0x5B633A8),0x2A0C22A4},
     {GameOffsets::Rva(0x5B70CE4),0x4365F46B}, {GameOffsets::Rva(0x5B7DD00),0xFE362A57}, {GameOffsets::Rva(0x5B8104C),0xAC5E66DE},
     {GameOffsets::Rva(0x5BA8E54),0x96FDD838}, {GameOffsets::Rva(0x5BA9650),0x37041440}, {GameOffsets::Rva(0x5BB12F0),0x6A9FF040},
@@ -241,9 +239,6 @@ uint64_t AutoFireStartCount(){std::lock_guard<std::recursive_mutex> guard(mutex)
 uint64_t AutoFireTickCount(){std::lock_guard<std::recursive_mutex> guard(mutex);return Count(AUTO_TICKS);}
 int AutoFireUpdate(uint64_t base,uint64_t match,uint64_t local,uint64_t target,
                    const Vector3 &origin,const Vector3 &head,const Vector3 &body,uint32_t headPercent,bool swap){
-    MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeAim,&access);
-    if(!MizzeAccessValid(access,MizzeAim,MizzeLeaseNow())){AutoFireClear();return 0;}
-
     std::lock_guard<std::recursive_mutex> guard(mutex);
     if(!Attach(base)){Clear();return 10;}
     uint8_t localKnock=1, targetKnock=1;

@@ -4,7 +4,6 @@
 #include "GameProfileMethods.h"
 #ifdef MIZZE_GAME_VN
 #include "VnProfile.h"
-#include "MizzeGameProfile.h"
 #endif
 
 // Dump identities and native evidence are separate. The MAX native profile is
@@ -18,30 +17,30 @@
 #endif
 
 namespace GameOffsets {
-inline uint64_t Rva(uint64_t th) {
+constexpr uint64_t Rva(uint64_t th) {
 #ifdef MIZZE_GAME_MAX
     const uint64_t fromDump = DumpRva(th);
     return fromDump ? fromDump : MaxNative::Rva(th);
 #elif defined(MIZZE_GAME_VN)
-    return MizzeGameProfile::Global()?th:VnProfile::Rva(th);
+    return VnProfile::Rva(th);
 #else
     return th;
 #endif
 }
-inline uint32_t ExpectedHash(uint32_t thHash) {
+constexpr uint32_t ExpectedHash(uint32_t thHash) {
 #ifdef MIZZE_GAME_MAX
     return MaxNative::ExpectedHash(thHash);
 #elif defined(MIZZE_GAME_VN)
-    return MizzeGameProfile::Global()?thHash:VnProfile::Hash(thHash);
+    return VnProfile::Hash(thHash);
 #else
     return thHash;
 #endif
 }
-inline uint32_t ExpectedWord(uint32_t thWord) {
+constexpr uint32_t ExpectedWord(uint32_t thWord) {
 #ifdef MIZZE_GAME_MAX
     return MaxNative::ExpectedWord(thWord);
 #elif defined(MIZZE_GAME_VN)
-    return MizzeGameProfile::Global()?thWord:0;
+    return VnProfile::Word(thWord);
 #else
     return thWord;
 #endif

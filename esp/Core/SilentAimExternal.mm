@@ -1,12 +1,9 @@
-#include "MizzeLeaseAccess.h"
-#import <QuartzCore/QuartzCore.h>
 #include "GameOffsets.h"
 #include "SilentAim.h"
 #if !defined(MIZZE_INJECTED) && (defined(__aarch64__) || defined(__arm64__))
 #include "SilentAimRemoteLayout.h"
 #include "SilentAimRemoteMapping.h"
 #include "SilentAimWeapon.h"
-#include "SilentAimNativePolicy.h"
 #include "GameLogic.h"
 #include "../drawing_view/offset.h"
 #include <mach/mach_time.h>
@@ -22,15 +19,16 @@
 extern "C" const unsigned char SilentAimRemoteStart[], SilentAimRemoteEnd[];
 
 namespace {
-uint64_t WeaponGetter(){return GameOffsets::Rva(0x5616118);}
-uint64_t HandlerMethod(){return GameOffsets::Rva(0x5C59B94);}
-const uint64_t HandlerSlot = 0x138 + 17 * 16;
+constexpr uint64_t WeaponGetter = GameOffsets::Rva(0x5616118), HandlerMethod = GameOffsets::Rva(0x5C59B94),
+                   ModifierMethod = GameOffsets::Rva(0x5C5D36C);
+constexpr uint64_t HandlerSlot = 0x138 + 18 * 16, ModifierSlot = 0x138 + 11 * 16;
 std::recursive_mutex controllerMutex;
 bool enabled = false;
 bool codeVerified = false;
 mach_port_t ownedTask = MACH_PORT_NULL;
 int ownedPID = -1;
-uint64_t module = 0, allocation = 0, installedSlot = 0;
+uint64_t module = 0, allocation = 0, installedSlot = 0, installedModifierSlot = 0;
+bool modifierReady = false;
 uint64_t ownedProcessIdentity = 0;
 uint32_t sequence = 0;
 double nextInstallAttempt = 0;
@@ -98,12 +96,13 @@ bool Publish(const SilentAimRemote::State &state) {
     const uint32_t odd = (sequence + 1) | 1u;
     if (WriteMapped(StateAddress() + SILENT_REMOTE_SEQUENCE, odd) != KERN_SUCCESS) return false;
     sequence = odd + 1;
-    const size_t start = SILENT_REMOTE_ENABLED;
-    const size_t end = SILENT_REMOTE_REDIRECTS;
+    constexpr size_t start = SILENT_REMOTE_ENABLED;
+    constexpr size_t end = SILENT_REMOTE_REDIRECTS;
     if (WriteMapped(StateAddress() + start, (const uint8_t *)&state + start, end - start) != KERN_SUCCESS ||
         WriteMapped(StateAddress() + SILENT_REMOTE_MATCH, (const uint8_t *)&state + SILENT_REMOTE_MATCH,
             SILENT_REMOTE_HEAD_PERCENT + sizeof(uint32_t) - SILENT_REMOTE_MATCH) != KERN_SUCCESS) return false;
-    return WriteMapped(StateAddress() + SILENT_REMOTE_SEQUENCE, sequence) == KERN_SUCCESS;
+    return WriteMapped(StateAddress() + SILENT_REMOTE_SCOPED, state.scoped) == KERN_SUCCESS &&
+        WriteMapped(StateAddress() + SILENT_REMOTE_SEQUENCE, sequence) == KERN_SUCCESS;
 }
 void Clear() {
     if (!allocation) return;
@@ -113,18 +112,25 @@ void Clear() {
     // Clearing a target must not reset the dispatch distribution to 100% head.
     ReadMapped(StateAddress(), state);
     state.enabled = 0;
+    state.dirStamp = 0;
     state.deadline = 0;
     state.local = state.handler = state.infoClass = state.match = 0;
     state.head = {};
     state.body = {};
     Publish(state);
+    WriteMapped(StateAddress() + SILENT_REMOTE_DIR_STAMP, uint32_t{0});
 }
 bool WritablePointer(uint64_t address) {
     if (!isVaildPtr(address) || address % 8) return false;
-    vm_prot_t current=0,maximum=0;
-    return SilentAimMapping::RangeProtection(ownedTask,address,8,current,maximum)==KERN_SUCCESS &&
-        (current&VM_PROT_WRITE);
-
+    mach_vm_address_t region = address;
+    mach_vm_size_t size = 0;
+    natural_t depth = 0;
+    vm_region_submap_info_data_64_t info{};
+    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    return mach_vm_region_recurse(ownedTask, &region, &size, &depth,
+        (vm_region_recurse_info_t)&info, &count) == KERN_SUCCESS &&
+        region <= address && address - region <= size && size - (address - region) >= 8 &&
+        !info.is_submap && (info.protection & VM_PROT_WRITE);
 }
 struct Suspended {
     bool active;
@@ -134,13 +140,23 @@ struct Suspended {
 };
 void Uninstall() {
     Clear();
-    if (!installedSlot) return;
+    if (!installedSlot && !installedModifierSlot) return;
     Suspended suspension;
     if (!suspension.active) return;
     uint64_t current = 0;
+    if (installedModifierSlot) {
+        if (!Read(installedModifierSlot, current) ||
+            (current == allocation + SILENT_REMOTE_MODIFIER_ENTRY &&
+             WritablePointer(installedModifierSlot) &&
+             Write(installedModifierSlot, module + ModifierMethod))) {
+            installedModifierSlot = 0;
+            modifierReady = false;
+        }
+    }
+    if (!installedSlot) return;
     if (!Read(installedSlot, current)) return;
     if (current != allocation || (WritablePointer(installedSlot) &&
-        Write(installedSlot, module + HandlerMethod()))) installedSlot = 0;
+        Write(installedSlot, module + HandlerMethod))) installedSlot = 0;
     // Published code remains mapped: a thread can still hold a cached address.
 }
 void Detach() {
@@ -150,7 +166,8 @@ void Detach() {
     }
     ownedTask = MACH_PORT_NULL; ownedPID = -1;
     ownedProcessIdentity = 0;
-    module = allocation = installedSlot = 0; sequence = 0;
+    module = allocation = installedSlot = installedModifierSlot = 0; sequence = 0;
+    modifierReady = false;
     nextInstallAttempt = 0; installFailure = 0;
     codeVerified = false;
 }
@@ -209,18 +226,6 @@ bool ClassName(uint64_t object, const char *expected) {
     return size <= sizeof(buffer) && Read(object, klass) && Read(klass + 0x10, name) &&
         ReadBytes(name, buffer, size) && std::memcmp(buffer, expected, size) == 0;
 }
-bool HandlerDerives(uint64_t object) {
-    uint64_t klass = 0;
-    if (!Read(object, klass)) return false;
-    return SilentAimNative::Derives(klass, "HFCAFDGAPDF",
-        [](uint64_t address, uint64_t &value) { return Read(address, value); },
-        [](uint64_t address, const char *expected) {
-            uint64_t text = 0; char buffer[64]{};
-            const size_t length = std::strlen(expected) + 1;
-            return length <= sizeof(buffer) && Read(address,text) &&
-                ReadBytes(text,buffer,length) && std::memcmp(buffer,expected,length)==0;
-        });
-}
 uint64_t RemoteClock() {
     Dl_info info{};
     const void *clock = (const void *)&mach_absolute_time;
@@ -238,7 +243,8 @@ bool Adopt(uint64_t address) {
     SilentAimRemote::State state{};
     if (ReadMapped(address, code) != KERN_SUCCESS || std::memcmp(code.data(), SilentAimRemoteStart, code.size()) ||
         ReadMapped(address + SILENT_REMOTE_PAGE, state) != KERN_SUCCESS || state.magic != SilentAimRemote::Magic ||
-        state.original != module + HandlerMethod() || state.clock != RemoteClock()) return false;
+        state.original != module + HandlerMethod ||
+        state.originalModifier != module + ModifierMethod || state.clock != RemoteClock()) return false;
     allocation = address; sequence = state.sequence & ~1u;
     Clear();
     return true;
@@ -249,7 +255,9 @@ int Allocate() {
     const auto mapping = SilentAimMapping::Map(ownedTask, SilentAimRemoteStart, SilentAimRemoteEnd);
     if (!mapping.address) return Fail(mapping.operation, mapping.error);
     SilentAimRemote::State initial{};
-    initial.original = module + HandlerMethod(); initial.clock = clock;
+    initial.original = module + HandlerMethod;
+    initial.originalModifier = module + ModifierMethod;
+    initial.clock = clock;
     std::array<uint8_t, SILENT_REMOTE_PAGE> code{};
     const kern_return_t codeRead = ReadMapped(mapping.address, code);
     const bool codeMatches = codeRead == KERN_SUCCESS &&
@@ -269,20 +277,53 @@ int Install(uint64_t slot) {
     if (installedSlot && installedSlot != slot) Uninstall();
     if (installedSlot && installedSlot != slot) return 9;
     uint64_t current = 0;
-    if (!Read(slot, current)) {Fail("đọc slot callback Silent",KERN_INVALID_ADDRESS);return 9;}
-    if (allocation && current == allocation) { installedSlot = slot; return 8; }
+    if (!Read(slot, current)) return 9;
+    if (installedSlot && current == allocation) return 8;
     installedSlot = 0;
-    if (current != module + HandlerMethod()) {
+    if (current != module + HandlerMethod) {
         if (!allocation && Adopt(current)) { installedSlot = slot; return 8; }
-        Fail("slot callback khác chữ ký game đã hỗ trợ",KERN_INVALID_ARGUMENT);return 9;
+        return 9; // An injected dylib or another handler owns this slot.
     }
     if (!allocation) { const int result = Allocate(); if (result != 8) return result; }
     Suspended suspension;
     if (!suspension.active) return Fail("tạm dừng game để cài", suspension.error);
     if (!WritablePointer(slot)) return Fail("slot xử lý không cho ghi", KERN_PROTECTION_FAILURE);
-    if (!Read(slot, current) || current != module + HandlerMethod()) {Fail("slot Silent đổi trong lúc cài",KERN_INVALID_ARGUMENT);return 9;}
+    if (!Read(slot, current) || current != module + HandlerMethod) return 9;
     if (!Write(slot, allocation)) return Fail("ghi slot xử lý", KERN_PROTECTION_FAILURE);
     installedSlot = slot;
+    return 8;
+}
+// The game re-randomises the shot inside its direction modifier (spread and
+// scope sway) after the common-fire handler has run. Hooking that slot and
+// re-stamping the committed direction is what makes the redirect actually land,
+// and it is the only part that covers scoped shots at range.
+int InstallModifier(uint64_t slot) {
+    if (!allocation) return 10;
+    if (installedModifierSlot && installedModifierSlot != slot) {
+        uint64_t stale = 0;
+        Suspended suspension;
+        if (suspension.active && Read(installedModifierSlot, stale) &&
+            stale == allocation + SILENT_REMOTE_MODIFIER_ENTRY &&
+            WritablePointer(installedModifierSlot))
+            Write(installedModifierSlot, module + ModifierMethod);
+        installedModifierSlot = 0;
+        modifierReady = false;
+    }
+    uint64_t current = 0;
+    if (!Read(slot, current)) { modifierReady = false; return 10; }
+    if (current == allocation + SILENT_REMOTE_MODIFIER_ENTRY) {
+        installedModifierSlot = slot;
+        modifierReady = true;
+        return 8;
+    }
+    if (current != module + ModifierMethod) { modifierReady = false; return 10; }
+    Suspended suspension;
+    if (!suspension.active) { modifierReady = false; return 10; }
+    if (!WritablePointer(slot)) { modifierReady = false; return 10; }
+    if (!Read(slot, current) || current != module + ModifierMethod) { modifierReady = false; return 10; }
+    if (!Write(slot, allocation + SILENT_REMOTE_MODIFIER_ENTRY)) { modifierReady = false; return 10; }
+    installedModifierSlot = slot;
+    modifierReady = true;
     return 8;
 }
 bool Eligible(uint64_t match, uint64_t local, uint64_t target) {
@@ -309,64 +350,42 @@ uint64_t SilentAimRedirectCount() {
     if (allocation) ReadMapped(StateAddress() + SILENT_REMOTE_REDIRECTS, value);
     return value;
 }
+bool SilentAimModifierInstalled() {
+    std::lock_guard<std::recursive_mutex> guard(controllerMutex);
+    return modifierReady;
+}
+uint64_t SilentAimModifierFixes() {
+    std::lock_guard<std::recursive_mutex> guard(controllerMutex);
+    uint64_t value = 0;
+    if (allocation) ReadMapped(StateAddress() + SILENT_REMOTE_MODIFIER_FIXES, value);
+    return value;
+}
 uint64_t SilentAimAutoFireGate() {
     std::lock_guard<std::recursive_mutex> guard(controllerMutex);
     return enabled && installedSlot && allocation ? StateAddress() + SILENT_REMOTE_AUTO_WEAPON : 0;
-}
-SilentAimDiagnostics SilentAimReadDiagnostics() {
-    std::lock_guard<std::recursive_mutex> guard(controllerMutex);
-    SilentAimDiagnostics out{};
-    if(allocation){
-        ReadMapped(StateAddress()+SILENT_REMOTE_DISPATCHES,out.dispatches);
-        ReadMapped(StateAddress()+SILENT_REMOTE_REDIRECTS,out.redirects);
-        ReadMapped(StateAddress()+SILENT_REMOTE_STAGE,out.stage);
-    }
-    return out;
 }
 SilentAimFailure SilentAimLastFailure() {
     std::lock_guard<std::recursive_mutex> guard(controllerMutex);
     return lastFailure;
 }
 int SilentAimUpdate(uint64_t base, uint64_t match, uint64_t local, uint64_t target, const Vector3 &head,
-                    const Vector3 &body, uint32_t headPercent) {
-    MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeAim,&access);
-    if(!MizzeAccessValid(access,MizzeAim,MizzeLeaseNow())){std::lock_guard<std::recursive_mutex> guard(controllerMutex);Uninstall();return 0;}
-
+                    const Vector3 &body, uint32_t headPercent, bool scoped) {
     std::lock_guard<std::recursive_mutex> guard(controllerMutex);
     if (!enabled) return 1;
     if (!Attach(base)) return 10;
     if (!isVaildPtr(base) || !isVaildPtr(local) || !isVaildPtr(match) ||
         getMatch(getMatchGame(base)) != match || getLocalPlayer(match) != local ||
-        (!codeVerified && (!Fingerprint<0xCC>(base + WeaponGetter(), 0xC5E012EE) ||
-        !Fingerprint<0xA0>(base + SilentAimWeapon::ManagerGetter(), 0x93FD3984) ||
-        !Fingerprint<0x16C>(base + HandlerMethod(), 0xDFE8FAC6)))) { Fail("dữ liệu trận hoặc chữ ký mã game không khớp profile",KERN_INVALID_ARGUMENT);Uninstall();return 9; }
+        (!codeVerified && (!Fingerprint<0xCC>(base + WeaponGetter, 0xC5E012EE) ||
+        !Fingerprint<0xA0>(base + SilentAimWeapon::ManagerGetter, 0x93FD3984) ||
+        !Fingerprint<0x16C>(base + HandlerMethod, 0xDFE8FAC6)))) { Uninstall(); return 9; }
     codeVerified = true;
     const uint64_t weapon = SilentAimWeapon::OnHand(local,
         [](uint64_t a, auto &v) { return Read(a, v); }, [](uint64_t a) { return isVaildPtr(a); });
     uint64_t handler = 0, klass = 0, info = 0, infoClass = 0;
-    // FFVN declares weapon+0x80 as DGHJEPHMGPO. Runtime handlers can be
-    // sibling subclasses of MDPBNKPCGNG; Install still verifies slot 17
-    // against the fingerprinted native callback before replacing it.
-    if (!weapon) {
-        lastFailure = {"chưa đọc được súng đang cầm", KERN_INVALID_ARGUMENT};
-        Uninstall(); return 9;
-    }
-    if (!Read(weapon + 0x80, handler) || !handler) {
-        lastFailure = {"chưa có handler cho súng đang cầm", KERN_INVALID_ARGUMENT};
-        Uninstall(); return 9;
-    }
-    if (!HandlerDerives(handler) || !Read(handler, klass) || !isVaildPtr(klass)) {
-        lastFailure = {"handler không thuộc lớp gốc súng FFVN đã xác minh", KERN_INVALID_ARGUMENT};
-        Uninstall(); return 9;
-    }
-    uint64_t handlerWeapon = 0;
-    if (!Read(handler + 0x10,handlerWeapon) || handlerWeapon != weapon) {
-        lastFailure = {"handler không thuộc súng đang cầm", KERN_INVALID_ARGUMENT};
-        Uninstall(); return 9;
-    }
-    if (!Read(handler + 0x28, info) ||
-        (info && (!Read(info, infoClass) || !isVaildPtr(infoClass)))) {
-        lastFailure = {"thông tin phát bắn không khớp lớp đã xác minh", KERN_INVALID_ARGUMENT};
+    if (!weapon || !Read(weapon + 0x80, handler) || !ClassName(handler, "MMEKAHLMNPB") ||
+        !Read(handler, klass) || !Read(handler + 0x28, info) ||
+        (info && (!ClassName(info, "JNHPMNJDKEN") || !Read(info, infoClass)))) {
+        lastFailure = {"đọc súng/handler Silent FFVN", KERN_INVALID_ARGUMENT};
         Uninstall(); return 9;
     }
     // The handler constructor leaves +0x28 null until the first native shot.
@@ -378,6 +397,7 @@ int SilentAimUpdate(uint64_t base, uint64_t match, uint64_t local, uint64_t targ
         Clear(); installFailure = result; nextInstallAttempt = CACurrentMediaTime() + 1.0;
         return result;
     }
+    InstallModifier(klass + ModifierSlot);
     installFailure = 0;
     lastFailure = {};
     if (!target || !SilentAimDirection::Finite({head.x, head.y, head.z}) ||
@@ -389,8 +409,8 @@ int SilentAimUpdate(uint64_t base, uint64_t match, uint64_t local, uint64_t targ
     state.enabled = 1; state.local = local; state.handler = handler; state.infoClass = infoClass;
     state.head = {head.x, head.y, head.z}; state.match = match;
     state.body = {body.x, body.y, body.z}; state.headPercent = headPercent;
-    state.deadline = mach_absolute_time() + 150000000ULL * timebase.denom / timebase.numer;
-    if(!Publish(state)){Clear();Fail("ghi snapshot mục tiêu Silent",KERN_MEMORY_ERROR);return 9;}
-    return 8;
+    state.scoped = scoped ? 1u : 0u;
+    state.deadline = mach_absolute_time() + 400000000ULL * timebase.denom / timebase.numer;
+    return Publish(state) ? 8 : 9;
 }
 #endif

@@ -45,14 +45,6 @@ static bool FinitePosition(const Vector3 &v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
-struct FrameMatrixPtr { uint64_t key = 0, frame = 0, list = 0, indices = 0; };
-struct FrameParentEntry { uint64_t key = 0, frame = 0; int32_t idx = -1, parent = -1; };
-struct FrameTMatrixEntry { uint64_t key = 0, frame = 0; int32_t idx = -1; TMatrix mat{}; };
-static thread_local FrameMatrixPtr gMatrixPtrCache[128];
-static thread_local FrameParentEntry gParentCache[2048];
-static thread_local FrameTMatrixEntry gTMatrixCache[2048];
-static thread_local uint64_t positionFrame = 0;
-
 static Vector3 ReadPosition(uint64_t transObj2) {
     Vector3 result{};
     if (!isVaildPtr((uintptr_t)transObj2)) return result;
@@ -60,83 +52,26 @@ static Vector3 ReadPosition(uint64_t transObj2) {
     uint64_t transObj = ReadAddr<uint64_t>(transObj2 + kTransformInner);
     if (!isVaildPtr((uintptr_t)transObj)) return result;
 
-    struct __attribute__((packed)) {
-        uint64_t matrix;
-        int32_t index;
-    } transHdr{};
-    if (!_read((long)(transObj + kTransformMatrix), &transHdr, sizeof(transHdr))) return result;
-    const uint64_t matrix = transHdr.matrix;
-    const int32_t index = transHdr.index;
-    if (!isVaildPtr((uintptr_t)matrix) || index < 0 || index > TransformTraversal::MaxIndex) return result;
+    uint64_t matrix = ReadAddr<uint64_t>(transObj + kTransformMatrix);
+    if (!isVaildPtr((uintptr_t)matrix)) return result;
 
-    uint64_t matrix_list = 0, matrix_indices = 0;
-    auto &mp = gMatrixPtrCache[(matrix >> 4) & 127u];
-    if (positionFrame && mp.frame == positionFrame && mp.key == matrix) {
-        matrix_list = mp.list;
-        matrix_indices = mp.indices;
-    } else {
-        struct { uint64_t list; uint64_t indices; } matHdr{};
-        if (!_read((long)(matrix + kMatrixList), &matHdr, sizeof(matHdr))) return result;
-        matrix_list = matHdr.list;
-        matrix_indices = matHdr.indices;
-        if (!isVaildPtr((uintptr_t)matrix_list) || !isVaildPtr((uintptr_t)matrix_indices)) return result;
-        if (positionFrame) {
-            mp = {matrix, positionFrame, matrix_list, matrix_indices};
-            // Page-safe batch prefetch of parent indices [0..index] in 1 read when contiguous within one 4KB page.
-            if (index > 0 && index <= 255) {
-                const size_t pageRem = 4096u - (size_t(matrix_indices) & 4095u);
-                const size_t count = static_cast<size_t>(index) + 1u;
-                if (count * sizeof(int32_t) <= pageRem) {
-                    int32_t batchIdx[256];
-                    if (_read((long)matrix_indices, batchIdx, static_cast<int>(count * sizeof(int32_t)))) {
-                        for (size_t k = 0; k < count; ++k) {
-                            const size_t slot = ((matrix_indices >> 4) ^ (k * 0x9E3779B9u)) & 2047u;
-                            gParentCache[slot] = {matrix_indices, positionFrame, static_cast<int32_t>(k), batchIdx[k]};
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if (!isVaildPtr((uintptr_t)matrix_list) || !isVaildPtr((uintptr_t)matrix_indices)) return result;
+    int32_t index = -1;
+    if (!_read((long)(transObj + kTransformIndex), &index, sizeof(index)) ||
+        index < 0 || index > TransformTraversal::MaxIndex) return result;
 
-    auto readCachedTMatrix = [&](int32_t idx, TMatrix &out) -> bool {
-        if (positionFrame) {
-            const size_t slot = ((matrix_list >> 4) ^ (static_cast<uint64_t>(idx) * 0x9E3779B97F4A7C15ULL)) & 2047u;
-            auto &entry = gTMatrixCache[slot];
-            if (entry.frame == positionFrame && entry.key == matrix_list && entry.idx == idx) {
-                out = entry.mat;
-                return true;
-            }
-            if (!_read((long)(matrix_list + sizeof(TMatrix) * (size_t)idx), &out, sizeof(out))) return false;
-            entry = {matrix_list, positionFrame, idx, out};
-            return true;
-        }
-        return _read((long)(matrix_list + sizeof(TMatrix) * (size_t)idx), &out, sizeof(out));
-    };
+    uint64_t matrix_list = ReadAddr<uint64_t>(matrix + kMatrixList);
+    if (!isVaildPtr((uintptr_t)matrix_list)) return result;
+    uint64_t matrix_indices = ReadAddr<uint64_t>(matrix + kMatrixIndices);
+    if (!isVaildPtr((uintptr_t)matrix_indices)) return result;
 
-    TMatrix baseMat{};
-    if (!readCachedTMatrix(index, baseMat)) return Vector3();
-    result = {baseMat.position.x, baseMat.position.y, baseMat.position.z};
-    if (!FinitePosition(result)) return Vector3();
-
+    if (!_read((long)(matrix_list + sizeof(TMatrix) * (size_t)index), &result, sizeof(result)) ||
+        !FinitePosition(result)) return Vector3();
     auto readParent = [&](int child, int &parent) {
-        if (positionFrame) {
-            const size_t slot = ((matrix_indices >> 4) ^ (static_cast<uint64_t>(child) * 0x9E3779B9u)) & 2047u;
-            auto &entry = gParentCache[slot];
-            if (entry.frame == positionFrame && entry.key == matrix_indices && entry.idx == child) {
-                parent = entry.parent;
-                return true;
-            }
-            if (!_read((long)(matrix_indices + sizeof(int) * (size_t)child), &parent, sizeof(parent))) return false;
-            entry = {matrix_indices, positionFrame, child, parent};
-            return true;
-        }
         return _read((long)(matrix_indices + sizeof(int) * (size_t)child), &parent, sizeof(parent));
     };
     auto applyParent = [&](int transformIndex) {
         TMatrix tMatrix{};
-        if (!readCachedTMatrix(transformIndex, tMatrix)) return false;
+        if (!_read((long)(matrix_list + sizeof(TMatrix) * (size_t)transformIndex), &tMatrix, sizeof(tMatrix))) return false;
 
         float rotX = tMatrix.rotation.x;
         float rotY = tMatrix.rotation.y;
@@ -167,6 +102,7 @@ static Vector3 ReadPosition(uint64_t transObj2) {
 
 struct TransformCacheEntry { uint64_t key = 0, frame = 0; Vector3 position; };
 static TransformCacheEntry positionCache[1024];
+static uint64_t positionFrame = 0;
 void BeginTransformFrame(void) { ++positionFrame; }
 Vector3 getPositionExt(uint64_t transform) {
     if (!positionFrame) return ReadPosition(transform);
@@ -219,7 +155,6 @@ struct CachedPlayerNick {
     CFTimeInterval expiresAt;
 };
 static std::unordered_map<uint64_t, CachedPlayerNick> gNickCache;
-void ClearNickCache(void) { gNickCache.clear(); }
 
 NSString *GetNickName(uint64_t PawnObject) {
     if (!isVaildPtr(PawnObject)) return @"";

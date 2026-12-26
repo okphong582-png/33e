@@ -7,7 +7,6 @@
 
 #pragma mark - Function Game
 
-void BeginLogicFrame(void);
 uint64_t getMatchGame(uint64_t Moudule_Base);
 uint64_t getMatch(uint64_t matchgame);
 uint64_t CameraMain(uint64_t matchgame);

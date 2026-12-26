@@ -21,7 +21,9 @@
 #include <vector>
 #include <algorithm>
 #include "GameImageSelection.h"
-#ifdef MIZZE_GAME_VN
+
+#if defined(LEMONADE_GAME_VN) || defined(MIZZE_GAME_VN)
+#define LEMONADE_ACTIVE_GAME_VN 1
 #include "VnProfile.h"
 #include <mach-o/loader.h>
 
@@ -68,7 +70,6 @@ static bool ReadImagePath(mach_port_t task, mach_vm_address_t address,
     if (!buffer || capacity < 2 || !isVaildPtr(address)) return false;
     size_t offset = 0;
     while (offset < capacity - 1) {
-        // Avoid crossing even a 4 KB page boundary while looking for the NUL.
         const size_t pageRemaining = 4096 - ((address + offset) & 4095);
         const size_t amount = std::min((size_t)128, std::min(capacity - 1 - offset, pageRemaining));
         mach_vm_size_t actual = 0;
@@ -117,17 +118,14 @@ pid_t GetGameProcesspid(char *GameProcessName) {
 #pragma mark - Module Base (tự động tìm UnityFramework hoặc tên game)
 
 uintptr_t GetGameModule_Base(char *GameProcessName) {
-#ifdef MIZZE_INJECTED
-    // Each injected artifact must attach only to the game its profile targets.
-#ifdef MIZZE_GAME_MAX
+#if defined(LEMONADE_INJECTED) || defined(MIZZE_INJECTED)
+#if defined(LEMONADE_GAME_MAX) || defined(MIZZE_GAME_MAX)
     if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.dts.freefiremax"]) return 0;
-#elif defined(MIZZE_GAME_VN)
+#elif defined(LEMONADE_ACTIVE_GAME_VN)
     if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.garena.ffvn"]) return 0;
 #else
     if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.dts.freefireth"]) return 0;
 #endif
-    // In-process builds must not depend on privileged process enumeration or
-    // task_for_pid. Own a send-right reference just like the external cache.
     if (get_task == MACH_PORT_NULL) {
         task_t ownTask = mach_task_self();
         if (mach_port_mod_refs(ownTask, ownTask, MACH_PORT_RIGHT_SEND, 1) != KERN_SUCCESS) return 0;
@@ -140,20 +138,17 @@ uintptr_t GetGameModule_Base(char *GameProcessName) {
         const char *path = _dyld_get_image_name(index);
         if (GameImageSelection::UnityFramework(path)) {
             const auto *image = _dyld_get_image_header(index);
-#ifdef MIZZE_GAME_VN
+#ifdef LEMONADE_ACTIVE_GAME_VN
             if (!IsVerifiedUnityVN(image)) return 0;
 #endif
             cachedModuleBase = (uintptr_t)image;
             return cachedModuleBase;
         }
     }
-    // Unity can load after this dylib. Never cache the application's main
-    // executable as Unity: all verified RVAs would then use the wrong image.
     return 0;
 #else
     pid_t pid = GetGameProcesspid(GameProcessName);
     if (pid == -1) {
-        // A transient process-list failure must not discard a live task.
         if (GameTaskIsAlive()) return cachedModuleBase;
         ResetGameTask();
         return 0;
@@ -182,7 +177,7 @@ uintptr_t GetGameModule_Base(char *GameProcessName) {
     }
     if (!isVaildPtr(base)) return 0;
 
-    (void)picked; // tránh warning
+    (void)picked;
     cachedModuleBase = base;
     return base;
 #endif
@@ -202,7 +197,6 @@ bool _read(long addr, void *buffer, int len) {
 #pragma mark - Write (SIÊU KHÓ PHÁT HIỆN: chỉ mach_vm_write, không vm_protect)
 
 bool _write(long addr, const void *buffer, int len) {
-    // isVaildPtr: kiểm tra địa chỉ thuộc không gian người dùng (nếu có)
     if (!isVaildPtr(static_cast<uintptr_t>(addr)) || get_task == MACH_PORT_NULL || len <= 0)
         return false;
 
@@ -279,8 +273,6 @@ mach_vm_address_t get_image_base_address(mach_port_t task, const char *image_nam
 
     uint32_t image_count = infos.infoArrayCount;
     mach_vm_address_t info_array_addr = infos.infoArray;
-    // dyld may be rebuilding this table during app launch. Retry later instead
-    // of allocating an unbounded size or interpreting a partial table.
     if (!image_name || !image_name[0] || image_count == 0 || image_count > 4096 ||
         !isVaildPtr(info_array_addr)) return 0;
     vm_size_t image_info_size = image_count * sizeof(struct dyld_image_info64);

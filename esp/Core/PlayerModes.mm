@@ -1,5 +1,3 @@
-#include "MizzeLeaseAccess.h"
-#import <QuartzCore/QuartzCore.h>
 #include "GameOffsets.h"
 #include "PlayerModes.h"
 #if defined(__aarch64__) || defined(__arm64__)
@@ -20,9 +18,9 @@
 #include <vector>
 extern "C" const unsigned char PlayerModesRemoteStart[], PlayerModesRemoteEnd[];
 namespace {
-const uint64_t Slot=PlayerModesInstall::Slots[0];
+constexpr uint64_t Slot=PlayerModesInstall::Slots[0];
 struct Signature { uint64_t offset; size_t size; uint32_t hash; };
-const Signature signatures[] = {
+constexpr Signature signatures[] = {
     {GameOffsets::Rva(0x5660700),0x844,0x4C79AF54},{GameOffsets::Rva(0x5A4BEC0),0x654,0x7C4BDB69},
     {GameOffsets::Rva(0x5A4C690),0x41C,0xE5A62294},{GameOffsets::Rva(0x6B49D04),0x10C,0x5C6FFC2C},
     {GameOffsets::Rva(0x6B49E10),0x104,0xAACE9654},{GameOffsets::Rva(0x591B898),0x1C8,0x92F2568B},
@@ -43,13 +41,13 @@ const Signature signatures[] = {
 };
 // Metadata: MatchGame.OnLateUpdate and its supplied game-mode overrides all
 // occupy BaseGame slot 18, ABI (self, MethodInfo), after the native late chain.
-const Signature lateSignatures[] = {
+constexpr Signature lateSignatures[] = {
     {GameOffsets::Rva(0x5A9A654),0x78,0x01F24198},{GameOffsets::Rva(0x635594C),0x54,0xFB5E72CE},
     {GameOffsets::Rva(0x63706CC),0x54,0x3010A312},{GameOffsets::Rva(0x63733EC),0x54,0x2EFCAE4E},
     {GameOffsets::Rva(0x6374918),0x54,0x482878B5},{GameOffsets::Rva(0x66E0A24),0x54,0x19ABE41A},
     {GameOffsets::Rva(0x66F031C),0x54,0xCDA7586C}
 };
-const uint64_t LateSlot=0x138+18*16;
+constexpr uint64_t LateSlot=0x138+18*16;
 struct LateSession { uint64_t slot=0,allocation=0,original=0,shared=0; };
 struct Session {
     uint64_t slot=0, allocation=0, original=0, originalPost=0;
@@ -325,9 +323,6 @@ void PlayerModesSetSpin(bool enabled,float turnsPerSecond){
 }
 void PlayerModesCancel(){std::lock_guard<std::recursive_mutex> guard(mutex);Clear();}
 int PlayerModesUpdate(uint64_t base){
-    MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeAim,&access);
-    if(!MizzeAccessValid(access,MizzeAim,MizzeLeaseNow())){PlayerModesCancel();return 0;}
-
     std::lock_guard<std::recursive_mutex> guard(mutex);
     if(!wanted)return lastResult=1;
     if(!isVaildPtr(base)||!Attach(base)){Clear();return lastResult=10;}

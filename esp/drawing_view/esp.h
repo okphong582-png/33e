@@ -82,8 +82,6 @@ extern int  aimTargetMode;
 extern float aimFov;
 extern float aimDistance;
 extern float aimSpeed;
-extern float gHealthRedPercent;
-extern float gHealthYellowPercent;
 
 bool get_IsBot(uint64_t PawnObject);
 bool get_IsKnockedDown(uint64_t PawnObject);

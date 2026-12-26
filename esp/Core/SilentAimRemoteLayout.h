@@ -1,5 +1,6 @@
 #pragma once
 #define SILENT_REMOTE_PAGE 0x4000
+#define SILENT_REMOTE_MODIFIER_ENTRY 16
 #define SILENT_REMOTE_ORIGINAL 0
 #define SILENT_REMOTE_CLOCK 8
 #define SILENT_REMOTE_SEQUENCE 16
@@ -17,15 +18,18 @@
 #define SILENT_REMOTE_HEAD_PERCENT 116
 #define SILENT_REMOTE_PHASE 120
 #define SILENT_REMOTE_AUTO_WEAPON 128
-#define SILENT_REMOTE_DISPATCHES 136
-#define SILENT_REMOTE_STAGE 144
+#define SILENT_REMOTE_MODIFIER_ORIGINAL 136
+#define SILENT_REMOTE_LAST_DIR 144
+#define SILENT_REMOTE_DIR_STAMP 156
+#define SILENT_REMOTE_MODIFIER_FIXES 160
+#define SILENT_REMOTE_SCOPED 168
 
 #ifndef __ASSEMBLER__
 #include "SilentAimDirection.h"
 #include <cstddef>
 #include <cstdint>
 namespace SilentAimRemote {
-inline constexpr uint64_t Magic = 0x53494C454E543035ULL; // SILENT05: dispatch diagnostics
+inline constexpr uint64_t Magic = 0x53494C454E543035ULL; // SILENT05: spread modifier re-stamp
 struct alignas(8) State {
     uint64_t original = 0, clock = 0;
     uint32_t sequence = 0, enabled = 0;
@@ -37,8 +41,12 @@ struct alignas(8) State {
     uint64_t magic = Magic, match = 0;
     SilentAimDirection::Point body;
     uint32_t headPercent = 75, phase = 50;
-    uint64_t autoWeapon = 0, dispatches = 0;
-    uint32_t stage = 0, diagnosticPadding = 0;
+    uint64_t autoWeapon = 0;
+    uint64_t originalModifier = 0;
+    SilentAimDirection::Point lastDir;
+    uint32_t dirStamp = 0;
+    uint64_t modifierFixes = 0;
+    uint32_t scoped = 0, padding5 = 0;
 };
 static_assert(offsetof(State, original) == SILENT_REMOTE_ORIGINAL);
 static_assert(offsetof(State, clock) == SILENT_REMOTE_CLOCK);
@@ -57,7 +65,10 @@ static_assert(offsetof(State, body) == SILENT_REMOTE_BODY);
 static_assert(offsetof(State, headPercent) == SILENT_REMOTE_HEAD_PERCENT);
 static_assert(offsetof(State, phase) == SILENT_REMOTE_PHASE);
 static_assert(offsetof(State, autoWeapon) == SILENT_REMOTE_AUTO_WEAPON);
-static_assert(offsetof(State, dispatches) == SILENT_REMOTE_DISPATCHES);
-static_assert(offsetof(State, stage) == SILENT_REMOTE_STAGE);
+static_assert(offsetof(State, originalModifier) == SILENT_REMOTE_MODIFIER_ORIGINAL);
+static_assert(offsetof(State, lastDir) == SILENT_REMOTE_LAST_DIR);
+static_assert(offsetof(State, dirStamp) == SILENT_REMOTE_DIR_STAMP);
+static_assert(offsetof(State, modifierFixes) == SILENT_REMOTE_MODIFIER_FIXES);
+static_assert(offsetof(State, scoped) == SILENT_REMOTE_SCOPED);
 } // namespace SilentAimRemote
 #endif

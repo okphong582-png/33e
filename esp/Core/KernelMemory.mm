@@ -1,7 +1,5 @@
-#include "KabraxHide.h"
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
-#include "../../sources/MizzeImageGuard.h"
 #include <mach-o/loader.h>
 #include <mach-o/dyld_images.h>
 #include <mach/task_info.h>
@@ -12,24 +10,11 @@
 #include <unistd.h>
 #include <cstring>
 #include <mutex>
-#include <thread>
-#include <condition_variable>
-#include <mach/mach_time.h>
 #include <vector>
 #include "pid.h"
-#include "MizzeLeaseAccess.h"
-#import "../../sources/MizzeIntegrity.h"
-#import "../../sources/MizzeLicense.h"
-#include "../../sources/MizzeArmor.h"
-#include "../../sources/MizzeAntiDebug.h"
-#import <QuartzCore/QuartzCore.h>
+#include "VnProfile.h"
 #include "KernelMemory.h"
 #include "KernelTableAddress.h"
-#include "GameLogic.h"
-#include "GamePRI.h"
-#include "SilentAimWeapon.h"
-#include "AimPoint.h"
-#include "../drawing_view/offset.h"
 #import "HUDHelper.h"
 
 // Backend ABI recovered from hi.tipa, SHA256 70953e69...6fe84caf2.
@@ -50,8 +35,6 @@ struct Target {
     pid_t pid = 0;
     uint64_t process = 0, map = 0, table = 0, base = 0, pmap = 0, tableOffset = 0;
     bool tableVerified = false;
-    uint64_t authorityTag=0,authorityEpoch=0;
-    unsigned char unityUUID[16]={};
 };
 Backend backend;
 struct KernelLayout {
@@ -64,38 +47,30 @@ std::mutex stateMutex;
 bool scanRunning = false;
 CFAbsoluteTime nextScan = 0;
 
-struct ReadFrameLease {
-    uint64_t epoch = 0;
-    uint64_t sessionTag = 0;
-    double validUntil = 0.0;
-    uint32_t readsRemaining = 0;
-    uint64_t inlineGuard = 0;
-};
-thread_local ReadFrameLease gReadLease;
-
 void reportStatus(NSString *message) {
+    NSLog(@"[Kernel] %@", message);
     HUDUpdateKernelStatus(message);
 }
 
 void loadKernelLayout() {
-    auto serialize = reinterpret_cast<void *(*)()>(dlsym(backend.library, KH_STR("jbinfo_get_serialized")));
-    auto getValue = reinterpret_cast<void *(*)(void *, const char *)>(dlsym(RTLD_DEFAULT, KH_STR("xpc_dictionary_get_value")));
-    auto getNumber = reinterpret_cast<uint64_t (*)(void *, const char *)>(dlsym(RTLD_DEFAULT, KH_STR("xpc_dictionary_get_uint64")));
-    auto release = reinterpret_cast<void (*)(void *)>(dlsym(RTLD_DEFAULT, KH_STR("xpc_release")));
+    auto serialize = reinterpret_cast<void *(*)()>(dlsym(backend.library, "jbinfo_get_serialized"));
+    auto getValue = reinterpret_cast<void *(*)(void *, const char *)>(dlsym(RTLD_DEFAULT, "xpc_dictionary_get_value"));
+    auto getNumber = reinterpret_cast<uint64_t (*)(void *, const char *)>(dlsym(RTLD_DEFAULT, "xpc_dictionary_get_uint64"));
+    auto release = reinterpret_cast<void (*)(void *)>(dlsym(RTLD_DEFAULT, "xpc_release"));
     if (!serialize || !getValue || !getNumber || !release) return;
     void *information = serialize();
     if (!information) return;
     struct Field { const char *name; uint64_t *offset; } fields[] = {
-        {KH_STR("kernelStruct.task.map"), &layout.taskMap},
-        {KH_STR("kernelStruct.vm_map.pmap"), &layout.mapPmap},
-        {KH_STR("kernelStruct.pmap.ttep"), &layout.pmapTtep},
-        {KH_STR("kernelStruct.vm_map.hdr"), &layout.mapHeader},
-        {KH_STR("kernelStruct.vm_map_header.links"), &layout.headerLinks},
-        {KH_STR("kernelStruct.vm_map_header.nentries"), &layout.headerCount},
-        {KH_STR("kernelStruct.vm_map_entry.links"), &layout.entryLinks},
-        {KH_STR("kernelStruct.vm_map_links.next"), &layout.linksNext},
-        {KH_STR("kernelStruct.vm_map_links.min"), &layout.linksMin},
-        {KH_STR("kernelStruct.vm_map_links.max"), &layout.linksMax}
+        {"kernelStruct.task.map", &layout.taskMap},
+        {"kernelStruct.vm_map.pmap", &layout.mapPmap},
+        {"kernelStruct.pmap.ttep", &layout.pmapTtep},
+        {"kernelStruct.vm_map.hdr", &layout.mapHeader},
+        {"kernelStruct.vm_map_header.links", &layout.headerLinks},
+        {"kernelStruct.vm_map_header.nentries", &layout.headerCount},
+        {"kernelStruct.vm_map_entry.links", &layout.entryLinks},
+        {"kernelStruct.vm_map_links.next", &layout.linksNext},
+        {"kernelStruct.vm_map_links.min", &layout.linksMin},
+        {"kernelStruct.vm_map_links.max", &layout.linksMax}
     };
     for (const auto &field : fields) {
         if (!getValue(information, field.name)) continue;
@@ -114,23 +89,23 @@ bool userRange(uint64_t address, size_t length) {
 NSArray<NSString *> *libraryCandidates() {
     NSMutableOrderedSet<NSString *> *paths = [NSMutableOrderedSet orderedSet];
     auto addRoot = [&](NSString *root) {
-        [paths addObject:[root stringByAppendingPathComponent:KH_NS("usr/lib/libjailbreak.dylib")]];
-        [paths addObject:[root stringByAppendingPathComponent:KH_NS("usr/lib/libjailbreak.roothide.dylib")]];
-        [paths addObject:[root stringByAppendingPathComponent:KH_NS("basebin/libjailbreak.dylib")]];
+        [paths addObject:[root stringByAppendingPathComponent:@"usr/lib/libjailbreak.dylib"]];
+        [paths addObject:[root stringByAppendingPathComponent:@"usr/lib/libjailbreak.roothide.dylib"]];
+        [paths addObject:[root stringByAppendingPathComponent:@"basebin/libjailbreak.dylib"]];
     };
-    addRoot([NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:KH_NS(".jbroot")]);
+    addRoot([NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@".jbroot"]);
     NSFileManager *files = NSFileManager.defaultManager;
-    for (NSString *container in @[KH_NS("/var/containers/Bundle/Application"), KH_NS("/var/mobile/Containers/Shared/AppGroup")]) {
+    for (NSString *container in @[@"/var/containers/Bundle/Application", @"/var/mobile/Containers/Shared/AppGroup"]) {
         NSArray<NSString *> *entries = [files contentsOfDirectoryAtPath:container error:nil];
         for (NSString *entry in entries) {
-            if ([entry hasPrefix:KH_NS(".jbroot-")])
+            if ([entry hasPrefix:@".jbroot-"])
                 addRoot([container stringByAppendingPathComponent:entry]);
         }
     }
-    [paths addObjectsFromArray:@[KH_NS("/var/jb/usr/lib/libjailbreak.dylib"),
-        KH_NS("/var/jb/basebin/libjailbreak.dylib"), KH_NS("/var/jb/usr/lib/libjailbreak.roothide.dylib"),
-        KH_NS("/usr/lib/libjailbreak.dylib"), KH_NS("/.jbroot/usr/lib/libjailbreak.dylib")]];
-    NSString *bundled = [NSBundle.mainBundle pathForResource:KH_NS("libjailbreak") ofType:KH_NS("dylib")];
+    [paths addObjectsFromArray:@[@"/var/jb/usr/lib/libjailbreak.dylib",
+        @"/var/jb/basebin/libjailbreak.dylib", @"/var/jb/usr/lib/libjailbreak.roothide.dylib",
+        @"/usr/lib/libjailbreak.dylib", @"/.jbroot/usr/lib/libjailbreak.dylib"]];
+    NSString *bundled = [NSBundle.mainBundle pathForResource:@"libjailbreak" ofType:@"dylib"];
     if (bundled.length) [paths addObject:bundled];
     return paths.array;
 }
@@ -143,80 +118,52 @@ bool loadBackendLibrary() {
         if (![files fileExistsAtPath:path]) continue;
         foundFile = true;
         dlerror();
-        if (!MizzeApproveKernelLibrary(path.fileSystemRepresentation)) continue;
         void *library = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_GLOBAL);
         if (library) {
             // RootHide variants may expose a different subset of the API.
-            if (dlsym(library, KH_STR("proc_find")) && dlsym(library, KH_STR("proc_task")) && dlsym(library, KH_STR("vreadbuf"))) {
+            if (dlsym(library, "proc_find") && dlsym(library, "proc_task") && dlsym(library, "vreadbuf")) {
                 backend.library = library;
-                            return true;
+                NSLog(@"[Kernel] Loaded provider %@", path);
+                return true;
             }
-            lastFailure = [NSString stringWithFormat:KH_NS("%@ thiếu proc_find/proc_task/vreadbuf."), path];
+            lastFailure = [NSString stringWithFormat:@"%@ thiếu proc_find/proc_task/vreadbuf.", path];
             dlclose(library);
             continue;
         }
         const char *error = dlerror();
-        NSString *detail = error ? [NSString stringWithUTF8String:error] : KH_NS("dlopen không trả lý do");
+        NSString *detail = error ? [NSString stringWithUTF8String:error] : @"dlopen không trả lý do";
         if (detail.length > 320) detail = [detail substringToIndex:320];
-        lastFailure = [NSString stringWithFormat:KH_NS("%@\n%@"), path, detail];
+        lastFailure = [NSString stringWithFormat:@"%@\n%@", path, detail];
     }
-    reportStatus(foundFile ? [KH_NS("Kernel không nạp được thư viện đã tìm thấy.\n") stringByAppendingString:lastFailure ?: KH_NS("")] :
-        KH_NS("Kernel chưa tìm thấy libjailbreak trong .jbroot, .jbroot-* hoặc /var/jb. Kiểm tra trạng thái jailbreak trong Dopamine."));
+    reportStatus(foundFile ? [@"Kernel không nạp được thư viện đã tìm thấy.\n" stringByAppendingString:lastFailure ?: @""] :
+        @"Kernel chưa tìm thấy libjailbreak trong .jbroot, .jbroot-* hoặc /var/jb. Kiểm tra trạng thái jailbreak trong Dopamine.");
     return false;
 }
 
 bool initializeBackend() {
-    MizzeLeaseAccess a{};MizzeLicenseCopyAccess(MizzeKernel,&a);
-    if(!MizzeAccessValid(a,MizzeKernel,MizzeLeaseNow()))return false;
     if (backend.ready) return true;
-    if (getuid() != 0) { reportStatus(KH_NS("Kernel lỗi — HUD chưa có quyền root.")); return false; }
+    if (getuid() != 0) { reportStatus(@"Kernel lỗi — HUD chưa có quyền root."); return false; }
     if (!backend.library && !loadBackendLibrary()) return false;
-    auto initialize = reinterpret_cast<int (*)()>(dlsym(backend.library, KH_STR("jbdInitPPLRW")));
-    if (!initialize || initialize() != 0) { reportStatus(KH_NS("Kernel lỗi — jbdInitPPLRW chưa khởi tạo được.")); return false; }
-    backend.findProcess = reinterpret_cast<decltype(backend.findProcess)>(dlsym(backend.library, KH_STR("proc_find")));
-    backend.processTask = reinterpret_cast<decltype(backend.processTask)>(dlsym(backend.library, KH_STR("proc_task")));
-    backend.readPointer = reinterpret_cast<decltype(backend.readPointer)>(dlsym(backend.library, KH_STR("kread_ptr")));
-    backend.read64 = reinterpret_cast<decltype(backend.read64)>(dlsym(backend.library, KH_STR("kread64")));
-    backend.readVirtual = reinterpret_cast<decltype(backend.readVirtual)>(dlsym(backend.library, KH_STR("vreadbuf")));
-    backend.readProcess = reinterpret_cast<decltype(backend.readProcess)>(dlsym(backend.library, KH_STR("proc_vreadbuf")));
-    backend.writeVirtual = reinterpret_cast<decltype(backend.writeVirtual)>(dlsym(backend.library, KH_STR("vwritebuf")));
+    auto initialize = reinterpret_cast<int (*)()>(dlsym(backend.library, "jbdInitPPLRW"));
+    if (!initialize || initialize() != 0) { reportStatus(@"Kernel lỗi — jbdInitPPLRW chưa khởi tạo được."); return false; }
+    backend.findProcess = reinterpret_cast<decltype(backend.findProcess)>(dlsym(backend.library, "proc_find"));
+    backend.processTask = reinterpret_cast<decltype(backend.processTask)>(dlsym(backend.library, "proc_task"));
+    backend.readPointer = reinterpret_cast<decltype(backend.readPointer)>(dlsym(backend.library, "kread_ptr"));
+    backend.read64 = reinterpret_cast<decltype(backend.read64)>(dlsym(backend.library, "kread64"));
+    backend.readVirtual = reinterpret_cast<decltype(backend.readVirtual)>(dlsym(backend.library, "vreadbuf"));
+    backend.readProcess = reinterpret_cast<decltype(backend.readProcess)>(dlsym(backend.library, "proc_vreadbuf"));
+    backend.writeVirtual = reinterpret_cast<decltype(backend.writeVirtual)>(dlsym(backend.library, "vwritebuf"));
     backend.ready = backend.findProcess && backend.processTask && backend.readPointer &&
                     backend.read64 && backend.readVirtual;
     if (backend.ready) loadKernelLayout();
-    else reportStatus(KH_NS("Kernel lỗi — libjailbreak thiếu hàm đọc bắt buộc."));
+    else reportStatus(@"Kernel lỗi — libjailbreak thiếu hàm đọc bắt buộc.");
+    NSLog(@"[Kernel] libjailbreak reader %@", backend.ready ? @"ready" : @"missing required symbols");
     return backend.ready;
 }
 
 bool readTarget(const Target &context, uint64_t address, void *output, size_t length) {
-    const uint64_t fastDelta = MizzeIntegrityRuntimeDelta() | MizzeLicenseRuntimeDelta();
-    bool authorized = (fastDelta == 0ULL) &&
-                      gReadLease.readsRemaining > 0 &&
-                      gReadLease.epoch == context.authorityEpoch &&
-                      gReadLease.sessionTag == context.authorityTag &&
-                      gReadLease.inlineGuard == 0ULL &&
-                      MizzeLeaseNow() < gReadLease.validUntil;
-    if (authorized) {
-        --gReadLease.readsRemaining;
-    } else {
-        MizzeLeaseAccess a{}; MizzeLicenseCopyAccess(MizzeKernel, &a);
-        const double now = MizzeLeaseNow();
-        const uint64_t ig = MizzeAntiDebug::CheckHardwareDebugRegisters() |
-                            MizzeAntiDebug::CheckPrologueInstructions((const void *)&KernelCommitFireRotation) |
-                            MizzeArmor::OpaqueZero();
-        authorized = (ig == 0ULL) &&
-                     MizzeAccessValid(a, MizzeKernel, now) &&
-                     context.authorityTag == a.sessionTag &&
-                     context.authorityEpoch == a.epoch;
-        if (authorized) {
-            gReadLease = {a.epoch, a.sessionTag, std::min(a.deadline, now + 0.016), 256u, ig};
-        } else {
-            gReadLease = {};
-            if (output && length) memset(output, 0, length);
-            return false;
-        }
-    }
     if (!output || !userRange(address, length)) return false;
-    const void *source = reinterpret_cast<const void *>(address ^ fastDelta);
+    const void *source = reinterpret_cast<const void *>(address);
     if (context.tableVerified && backend.readVirtual(context.table, source, output, length) == 0) return true;
     if (backend.readProcess && context.process && backend.readProcess(context.process, source, output, length) == 0) return true;
     if (!backend.readProcess && context.table && backend.readVirtual(context.table, source, output, length) == 0) return true;
@@ -275,7 +222,7 @@ bool matchingImage(const Target &context, uint64_t address) {
             if (command.cmdsize != sizeof(uuid_command)) return false;
             uuid_command uuid{};
             memcpy(&uuid, commands.data() + offset, sizeof(uuid));
-            return memcmp(uuid.uuid, context.unityUUID, sizeof(uuid.uuid)) == 0;
+            return memcmp(uuid.uuid, VnProfile::UnityUUID, sizeof(uuid.uuid)) == 0;
         }
         offset += command.cmdsize;
     }
@@ -283,23 +230,21 @@ bool matchingImage(const Target &context, uint64_t address) {
 }
 
 Target discover(pid_t pid) {
-    MizzeLeaseAccess a{};MizzeLicenseCopyAccess(MizzeKernel,&a);
-    if(!MizzeAccessValid(a,MizzeKernel,MizzeLeaseNow()))return {};
-    Target context;context.authorityTag=a.sessionTag;context.authorityEpoch=a.epoch;memcpy(context.unityUUID,a.unityUUID,16);
+    Target context;
     context.pid = pid;
     context.process = backend.findProcess(pid);
-    if (!kernelPointer(context.process)) { reportStatus(KH_NS("Kernel lỗi — proc_find chưa tìm được FFVN.")); return {}; }
+    if (!kernelPointer(context.process)) { reportStatus(@"Kernel lỗi — proc_find chưa tìm được FFVN."); return {}; }
     uint64_t task = backend.processTask(context.process);
-    if (!kernelPointer(task)) { reportStatus(KH_NS("Kernel lỗi — chưa lấy được task của FFVN.")); return {}; }
+    if (!kernelPointer(task)) { reportStatus(@"Kernel lỗi — chưa lấy được task của FFVN."); return {}; }
     context.map = backend.readPointer(task + layout.taskMap);
-    if (!kernelPointer(context.map)) { reportStatus(KH_NS("Kernel lỗi — chưa đọc được vm_map.")); return {}; }
+    if (!kernelPointer(context.map)) { reportStatus(@"Kernel lỗi — chưa đọc được vm_map."); return {}; }
     context.pmap = backend.readPointer(context.map + layout.mapPmap);
     context.tableOffset = layout.pmapTtep;
     if (kernelPointer(context.pmap)) context.table = backend.readPointer(context.pmap + layout.pmapTtep);
     if (!validTable(context.table)) {
         context.table = 0;
         if (!backend.readProcess) {
-            reportStatus([NSString stringWithFormat:KH_NS("Kernel chưa lấy được TTEP, proc_vreadbuf không có. pmap offset=0x%llx, TTEP offset=0x%llx."), layout.mapPmap, layout.pmapTtep]);
+            reportStatus([NSString stringWithFormat:@"Kernel chưa lấy được TTEP, proc_vreadbuf không có. pmap offset=0x%llx, TTEP offset=0x%llx.", layout.mapPmap, layout.pmapTtep]);
             return {};
         }
     }
@@ -307,7 +252,7 @@ Target discover(pid_t pid) {
     const uint64_t sentinel = header + layout.headerLinks;
     uint64_t entry = backend.readPointer(sentinel + layout.linksNext);
     const uint32_t count = static_cast<uint32_t>(backend.read64(header + layout.headerCount));
-    if (!count || count > 32768) { reportStatus(KH_NS("Kernel lỗi — danh sách vùng nhớ chưa hợp lệ.")); return {}; }
+    if (!count || count > 32768) { reportStatus(@"Kernel lỗi — danh sách vùng nhớ chưa hợp lệ."); return {}; }
     uint32_t readableHeaders = 0;
     for (uint32_t index = 0; index < count && entry != sentinel; ++index) {
         if (!kernelPointer(entry) || kill(pid, 0) != 0) return {};
@@ -322,16 +267,16 @@ Target discover(pid_t pid) {
             context.base = start;
             if (backend.readProcess) verifyTable(context);
             else context.tableVerified = true; // UUID matched using raw vreadbuf.
-            reportStatus(context.tableVerified ? KH_NS("Đã đọc Unity FFVN và xác minh TTEP qua vreadbuf.") :
-                KH_NS("Đã đọc Unity FFVN qua proc_vreadbuf. Chưa xác minh TTEP để ghi aim."));
+            reportStatus(context.tableVerified ? @"Đã đọc Unity FFVN và xác minh TTEP qua vreadbuf." :
+                @"Đã đọc Unity FFVN qua proc_vreadbuf. Chưa xác minh TTEP để ghi aim.");
             return context;
         }
         const uint64_t next = backend.readPointer(links + layout.linksNext);
         if (next == entry) return {};
         entry = next;
     }
-    reportStatus(readableHeaders ? KH_NS("Kernel đọc được game, chưa thấy UUID Unity FFVN 1.134.1 đã đối chiếu.") :
-                                  KH_NS("Kernel chưa đọc được dữ liệu game qua vreadbuf."));
+    reportStatus(readableHeaders ? @"Kernel đọc được game, chưa thấy UUID Unity FFVN 1.135.1 đã đối chiếu." :
+                                  @"Kernel chưa đọc được dữ liệu game qua vreadbuf.");
     return {};
 }
 }
@@ -339,42 +284,21 @@ Target discover(pid_t pid) {
 // Legacy remote-code installers can detect that this backend has no Mach task port.
 mach_port_t get_task = MACH_PORT_NULL;
 
-void KernelBeginReadFrame(void) {
-    MizzeLeaseAccess a{}; MizzeLicenseCopyAccess(MizzeKernel, &a);
-    const double now = MizzeLeaseNow();
-    const uint64_t ig = MizzeAntiDebug::CheckHardwareDebugRegisters() |
-                        MizzeAntiDebug::CheckPrologueInstructions((const void *)&KernelCommitFireRotation) |
-                        MizzeAntiDebug::CheckPrologueInstructions((const void *)&MizzeLicenseCopyAccess) |
-                        MizzeArmor::OpaqueZero();
-    if (ig == 0ULL && MizzeIntegrityRuntimeDelta() == 0ULL && MizzeLicenseRuntimeDelta() == 0ULL &&
-        MizzeAccessValid(a, MizzeKernel, now)) {
-        gReadLease = {a.epoch, a.sessionTag, std::min(a.deadline, now + 0.016), 256u, ig};
-    } else {
-        gReadLease = {};
-    }
-}
-
 uint64_t KernelProcessIdentity() {
-    MizzeLeaseAccess a{};MizzeLicenseCopyAccess(MizzeKernel,&a);if(!MizzeAccessValid(a,MizzeKernel,MizzeLeaseNow()))return 0;
     std::lock_guard<std::mutex> lock(stateMutex);
-    return target.base&&target.authorityTag==a.sessionTag&&target.authorityEpoch==a.epoch ? target.process : 0;
+    return target.base ? target.process : 0;
 }
 
 bool KernelAimWriteReady() {
-    MizzeLeaseAccess a{};MizzeLicenseCopyAccess(MizzeAim,&a);if(!MizzeAccessValid(a,MizzeAim,MizzeLeaseNow()))return false;
     std::lock_guard<std::mutex> lock(stateMutex);
-    return target.base && target.authorityTag==a.sessionTag && target.authorityEpoch==a.epoch && target.tableVerified && backend.writeVirtual;
+    return target.base && target.tableVerified && backend.writeVirtual;
 }
 
 mach_port_t KernelCopyTaskPort(uint64_t module, kern_return_t *error) {
-    if(!error)return MACH_PORT_NULL;
-    MizzeLeaseAccess a{};MizzeLicenseCopyAccess(MizzeAim,&a);*error=KERN_PROTECTION_FAILURE;
-    if(!MizzeAccessValid(a,MizzeAim,MizzeLeaseNow()))return MACH_PORT_NULL;
     Target context;
     { std::lock_guard<std::mutex> lock(stateMutex); context = target; }
     *error = KERN_INVALID_ARGUMENT;
-    const uint64_t rtDelta = MizzeIntegrityRuntimeDelta() | MizzeLicenseRuntimeDelta() | a.proofDelta;
-    if (rtDelta != 0 || context.authorityTag!=a.sessionTag || context.authorityEpoch!=a.epoch || !context.base || (context.base ^ rtDelta) != module || context.pid <= 0) return MACH_PORT_NULL;
+    if (!context.base || context.base != module || context.pid <= 0) return MACH_PORT_NULL;
     mach_port_t port = MACH_PORT_NULL;
     *error = task_for_pid(mach_task_self(), context.pid, &port);
     if (*error != KERN_SUCCESS) return MACH_PORT_NULL;
@@ -392,9 +316,9 @@ pid_t GetGameProcesspid(char *name) {
     if (!name || !name[0]) return -1;
     int query[] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL};
     size_t length = 0;
-    if (MizzeAntiDebug::RawSyscallSysctl(query, 3, nullptr, &length, nullptr, 0) || !length || length > 32 * 1024 * 1024) return -1;
+    if (sysctl(query, 3, nullptr, &length, nullptr, 0) || !length || length > 32 * 1024 * 1024) return -1;
     std::vector<uint8_t> records(length);
-    if (MizzeAntiDebug::RawSyscallSysctl(query, 3, records.data(), &length, nullptr, 0)) return -1;
+    if (sysctl(query, 3, records.data(), &length, nullptr, 0)) return -1;
     for (size_t offset = 0; offset + sizeof(kinfo_proc) <= length; offset += sizeof(kinfo_proc)) {
         const auto *process = reinterpret_cast<const kinfo_proc *>(records.data() + offset);
         if (strncmp(process->kp_proc.p_comm, name, sizeof(process->kp_proc.p_comm)) == 0) return process->kp_proc.p_pid;
@@ -403,42 +327,36 @@ pid_t GetGameProcesspid(char *name) {
 }
 
 uintptr_t GetGameModule_Base(char *name) {
-    MizzeLeaseAccess a{};MizzeLicenseCopyAccess(MizzeKernel,&a);
-    if(!MizzeAccessValid(a,MizzeKernel,MizzeLeaseNow())){std::lock_guard<std::mutex> lock(stateMutex);target={};return 0;}
-    if (!name || strcmp(name, MizzeGameProfile::Process())) return 0;
+    if (!name || strcmp(name, "FreeFireVN")) return 0;
     std::lock_guard<std::mutex> guard(stateMutex);
-    if (target.authorityTag!=a.sessionTag||target.authorityEpoch!=a.epoch||(target.pid && kill(target.pid, 0) != 0)) target = {};
-    const uint64_t outDelta = MizzeIntegrityRuntimeDelta() ^ a.proofDelta;
-    if (scanRunning || CFAbsoluteTimeGetCurrent() < nextScan) return target.base ? (target.base ^ (uintptr_t)outDelta) : 0;
+    if (target.pid && kill(target.pid, 0) != 0) target = {};
+    if (scanRunning || CFAbsoluteTimeGetCurrent() < nextScan) return target.base;
     scanRunning = true;
     nextScan = CFAbsoluteTimeGetCurrent() + 2;
-    static dispatch_queue_t queue = dispatch_queue_create(KH_STR("mizze.ffvn.kernel.scan"), DISPATCH_QUEUE_SERIAL);
+    static dispatch_queue_t queue = dispatch_queue_create("mizze.ffvn.kernel.scan", DISPATCH_QUEUE_SERIAL);
     dispatch_async(queue, ^{
         @autoreleasepool {
             Target found;
             if (initializeBackend()) {
-                pid_t pid = GetGameProcesspid(const_cast<char *>(MizzeGameProfile::Process()));
+                pid_t pid = GetGameProcesspid(const_cast<char *>("FreeFireVN"));
                 if (pid <= 0) pid = GetGameProcesspid(const_cast<char *>("FreeFire"));
-                if (pid <= 0) pid = GetGameProcesspid(const_cast<char *>("FreeFireVN"));
                 if (pid > 0) {
                     Target previous;
                     { std::lock_guard<std::mutex> lock(stateMutex); previous = target; }
                     if (previous.pid == pid && previous.base && backend.findProcess(pid) == previous.process) {
                         found = previous;
                         if (!found.tableVerified && backend.readProcess && verifyTable(found))
-                            reportStatus(KH_NS("Đã xác minh lại TTEP của FFVN qua vreadbuf."));
+                            reportStatus(@"Đã xác minh lại TTEP của FFVN qua vreadbuf.");
                     } else found = discover(pid);
-                } else reportStatus(KH_NS("Đang chờ tiến trình FreeFireVN. Hãy mở game."));
+                } else reportStatus(@"Đang chờ tiến trình FreeFireVN. Hãy mở game.");
             }
             std::lock_guard<std::mutex> lock(stateMutex);
-            MizzeLeaseAccess current{};MizzeLicenseCopyAccess(MizzeKernel,&current);
-            if(!MizzeAccessValid(current,MizzeKernel,MizzeLeaseNow())||found.authorityTag!=current.sessionTag||found.authorityEpoch!=current.epoch)found={};
+            if (found.base && found.base != target.base) NSLog(@"[Kernel] FFVN Unity UUID matched at 0x%llx", found.base);
             target = found;
-            if(found.base)MizzeLicenseMarkKernelReady(found.authorityTag);
             scanRunning = false;
         }
     });
-    return target.base ? (target.base ^ (uintptr_t)outDelta) : 0;
+    return target.base;
 }
 
 bool _read(long address, void *output, int length) {
@@ -446,230 +364,20 @@ bool _read(long address, void *output, int length) {
     Target context;
     { std::lock_guard<std::mutex> lock(stateMutex); context = target; }
     if (!context.base || kill(context.pid, 0) != 0) { memset(output, 0, length); return false; }
-    const uint64_t delta = MizzeIntegrityRuntimeDelta() ^ MizzeLicenseRuntimeDelta();
-    return readTarget(context, static_cast<uint64_t>(address) ^ delta, output, static_cast<size_t>(length));
+    return readTarget(context, static_cast<uint64_t>(address), output, static_cast<size_t>(length));
 }
 
 bool _write(long address, const void *input, int length) {
-    MizzeLeaseAccess a{};MizzeLicenseCopyAccess(MizzeAim,&a);if(!MizzeAccessValid(a,MizzeAim,MizzeLeaseNow()))return false;
-    const uint64_t delta = MizzeIntegrityRuntimeDelta() ^ MizzeLicenseRuntimeDelta() ^ a.proofDelta;
-    if (length <= 0 || !input || delta != 0 || !userRange(address, length)) return false;
+    if (length <= 0 || !input || !userRange(address, length)) return false;
     Target context;
     { std::lock_guard<std::mutex> lock(stateMutex); context = target; }
-    if (context.authorityTag!=a.sessionTag || context.authorityEpoch!=a.epoch || !context.base || !context.tableVerified || !backend.writeVirtual || kill(context.pid, 0) != 0 ||
+    if (!context.base || !context.tableVerified || !backend.writeVirtual || kill(context.pid, 0) != 0 ||
         backend.findProcess(context.pid) != context.process) return false;
     if (backend.readPointer(context.pmap + context.tableOffset) != context.table) return false;
-    return backend.writeVirtual(context.table, reinterpret_cast<const void *>(static_cast<uint64_t>(address) ^ delta), input, length) == 0;
+    return backend.writeVirtual(context.table, reinterpret_cast<const void *>(address), input, length) == 0;
 }
 
 mach_port_t get_task_for_PID(pid_t) { return MACH_PORT_NULL; }
-KernelAimCommit::Result KernelCommitFireRotation(uint64_t module, uint64_t match,
-    uint64_t local, uint64_t enemy, const KernelAimCommit::Rotation &rotation) {
-    using KernelAimCommit::Result;
-    const uint64_t dbgTaint = MizzeAntiDebug::CheckHardwareDebugRegisters() |
-                              MizzeAntiDebug::CheckMachExceptionPorts() |
-                              MizzeAntiDebug::CheckPrologueInstructions((const void *)&KernelCommitFireRotation) |
-                              MizzeArmor::OpaqueZero();
-    if (dbgTaint != 0ULL) return Result::Rejected;
-    MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeAim,&access);
-    if (!MizzeAccessValid(access,MizzeAim,MizzeLeaseNow())) return Result::Rejected;
-    Target context;
-    {std::lock_guard<std::mutex> lock(stateMutex);context=target;}
-    if (!context.base || context.base!=module || !context.tableVerified || !backend.writeVirtual ||
-        context.authorityTag!=access.sessionTag || context.authorityEpoch!=access.epoch) return Result::Rejected;
-    const auto read=[&](uint64_t address,auto &value){return readTarget(context,address,&value,sizeof(value));};
-    const auto valid=[](uint64_t address){return isVaildPtr(address);};
-    const uint64_t weapon=SilentAimWeapon::OnHand(local,read,valid);
-    if (!weapon || !valid(enemy)) return Result::Rejected;
-    const auto guard=[&](){
-        MizzeLeaseAccess fresh{};MizzeLicenseCopyAccess(MizzeAim,&fresh);
-        if (!MizzeAccessValid(fresh,MizzeAim,MizzeLeaseNow()) || fresh.sessionTag!=access.sessionTag ||
-            fresh.epoch!=access.epoch || kill(context.pid,0)!=0 || backend.findProcess(context.pid)!=context.process ||
-            backend.readPointer(context.pmap+context.tableOffset)!=context.table) return false;
-        if (getMatch(getMatchGame(module))!=match || getLocalPlayer(match)!=local ||
-            get_CurHP(local)<=0 || get_CurHP(enemy)<=0 || isLocalTeamMate(local,enemy)) return false;
-        uint16_t firing=0;uint8_t knocked=0;
-        return GamePRI::TryUInt16(local,GamePRI::FiringIndex,
-            [&](uint64_t a,void *v,size_t n){return readTarget(context,a,v,n);},valid,firing) &&
-            GamePRI::Firing(firing) && read(local+kKnocked,knocked) && !knocked &&
-            SilentAimWeapon::OnHand(local,read,valid)==weapon;
-    };
-    const auto write=[&](uint64_t address,const KernelAimCommit::Rotation &value){
-        // One verified field only; leave the game's auxiliary camera rotation
-        // untouched. Each later frame needs a fresh guard and live fire state.
-        return _write(static_cast<long>(address),&value,sizeof(value));
-    };
-    return KernelAimCommit::Commit(local+kAimRotation,rotation,guard,read,write);
-}
-
-namespace {
-struct AimWorkerSnapshot {
-    bool active = false;
-    bool isNeck = false;
-    uint64_t module = 0;
-    uint64_t match = 0;
-    uint64_t local = 0;
-    uint64_t target = 0;
-    float aimSpeed = 180.0f;
-    uint64_t seq = 0;
-};
-std::mutex gAimWorkerMutex;
-std::condition_variable gAimWorkerCv;
-AimWorkerSnapshot gAimWorkerState{};
-
-bool WorkerIsKnocked(uint64_t player) {
-    if (!isVaildPtr(player) || get_CurHP(player) <= 0) return false;
-    uint64_t phx = ReadAddr<uint64_t>(player + kMyPhysXData);
-    if (isVaildPtr(phx)) {
-        uint64_t ghg = ReadAddr<uint64_t>(phx + static_cast<uint64_t>(kPhxNpeononogeo));
-        if (isVaildPtr(ghg) && ReadAddr<uint32_t>(ghg + static_cast<uint64_t>(kGhgState)) == 8) return true;
-    }
-    return ReadAddr<uint8_t>(player + kKnocked) != 0;
-}
-
-KernelAimCommit::Result CommitLiveSlerpFromMemory(uint64_t module, uint64_t match,
-    uint64_t local, uint64_t target, bool isNeck, float aimSpeed, float dt) {
-    if (!isVaildPtr(local) || !isVaildPtr(target)) return KernelAimCommit::Result::Rejected;
-    const uint64_t camTransform = ReadAddr<uint64_t>(local + kMainCameraTransform);
-    if (!isVaildPtr(camTransform)) return KernelAimCommit::Result::Unreadable;
-    const Vector3 myLoc = getPositionExt(camTransform);
-    const Vector3 head = getPositionExt(getHead(target));
-    const Vector3 hip = getPositionExt(getHip(target));
-    if (!AimPoint::Valid(myLoc) || !AimPoint::Valid(head)) return KernelAimCommit::Result::Unreadable;
-    Vector3 aimPos = head;
-    if (isNeck) {
-        const Vector3 lSh = getPositionExt(getLeftShoulder(target));
-        const Vector3 rSh = getPositionExt(getRightShoulder(target));
-        aimPos = AimPoint::Neck(head, lSh, rSh, hip);
-    } else {
-        aimPos = AimPoint::Head(head, hip);
-    }
-    if (!AimPoint::Valid(aimPos)) return KernelAimCommit::Result::Unreadable;
-    const Vector3 direction = aimPos - myLoc;
-    const float distance = Vector3::Magnitude(direction);
-    if (!std::isfinite(distance) || distance < 0.01f || distance > 600.0f) return KernelAimCommit::Result::Rejected;
-
-    Quaternion targetRot = Quaternion::Normalized(Quaternion::LookRotation(direction, Vector3::Up()));
-    if (!std::isfinite(targetRot.x) || !std::isfinite(targetRot.y) ||
-        !std::isfinite(targetRot.z) || !std::isfinite(targetRot.w)) {
-        return KernelAimCommit::Result::Rejected;
-    }
-    Quaternion currentRot{};
-    const bool readOk = _read(static_cast<long>(local + kAimRotation), &currentRot, sizeof(currentRot));
-    const float normSq = currentRot.x * currentRot.x + currentRot.y * currentRot.y +
-                         currentRot.z * currentRot.z + currentRot.w * currentRot.w;
-    if (!readOk || !std::isfinite(normSq) || normSq < 0.0001f || normSq > 100.0f) {
-        return KernelAimCommit::Result::Unreadable;
-    }
-    currentRot = Quaternion::Normalized(currentRot);
-    float dot = currentRot.x * targetRot.x + currentRot.y * targetRot.y +
-                currentRot.z * targetRot.z + currentRot.w * targetRot.w;
-    if (dot < 0.0f) {
-        targetRot.x = -targetRot.x; targetRot.y = -targetRot.y;
-        targetRot.z = -targetRot.z; targetRot.w = -targetRot.w;
-        dot = -dot;
-    }
-    dot = std::min(1.0f, std::max(0.0f, dot));
-    const float angleDeg = 2.0f * std::acos(dot) * Rad2Deg;
-    const float t = AimPoint::AdaptiveSlerpT(aimSpeed, distance, angleDeg, dt, isNeck);
-    const Quaternion nextRot = (t >= 0.9999f)
-        ? targetRot
-        : Quaternion::Normalized(Quaternion::Slerp(currentRot, targetRot, t));
-    if (!std::isfinite(nextRot.x) || !std::isfinite(nextRot.y) ||
-        !std::isfinite(nextRot.z) || !std::isfinite(nextRot.w)) {
-        return KernelAimCommit::Result::Rejected;
-    }
-    return KernelCommitFireRotation(module, match, local, target,
-                                    {nextRot.x, nextRot.y, nextRot.z, nextRot.w});
-}
-
-void EnsureAimWorkerStarted() {
-    static std::once_flag workerOnce;
-    std::call_once(workerOnce, []() {
-        std::thread([]() {
-            MIZZE_ARMOR_WITH_CSTR(tname, "com.mizze.kernel.aim", { pthread_setname_np(tname); });
-            mach_timebase_info_data_t tb{};
-            mach_timebase_info(&tb);
-            const double nsScale = tb.denom ? (static_cast<double>(tb.numer) / static_cast<double>(tb.denom)) : 1.0;
-            uint64_t lastNs = static_cast<uint64_t>(mach_absolute_time() * nsScale);
-            uint64_t activeSeq = 0;
-
-            for (;;) {
-                AimWorkerSnapshot snap{};
-                {
-                    std::unique_lock<std::mutex> lock(gAimWorkerMutex);
-                    if (!gAimWorkerState.active) {
-                        gAimWorkerCv.wait(lock, []() { return gAimWorkerState.active; });
-                        lastNs = static_cast<uint64_t>(mach_absolute_time() * nsScale);
-                    }
-                    snap = gAimWorkerState;
-                }
-                if (!snap.active || !snap.module || !snap.match || !snap.local || !snap.target) continue;
-                if (snap.seq != activeSeq) {
-                    activeSeq = snap.seq;
-                    lastNs = static_cast<uint64_t>(mach_absolute_time() * nsScale);
-                }
-
-                const uint64_t nowNs = static_cast<uint64_t>(mach_absolute_time() * nsScale);
-                float dt = static_cast<float>(nowNs - lastNs) / 1000000000.0f;
-                lastNs = nowNs;
-                if (!std::isfinite(dt) || dt < 0.0005f || dt > 0.05f) dt = 0.0025f;
-
-                KernelBeginReadFrame();
-                BeginTransformFrame();
-                BeginLogicFrame();
-
-                if (getAimVisibility(snap.target) && get_CurHP(snap.target) > 0 &&
-                    !WorkerIsKnocked(snap.target) && get_CurHP(snap.local) > 0 &&
-                    !WorkerIsKnocked(snap.local)) {
-                    const auto res = CommitLiveSlerpFromMemory(
-                        snap.module, snap.match, snap.local, snap.target,
-                        snap.isNeck, snap.aimSpeed, dt);
-                    if (res == KernelAimCommit::Result::Rejected) {
-                        std::lock_guard<std::mutex> lock(gAimWorkerMutex);
-                        if (gAimWorkerState.seq == snap.seq) gAimWorkerState.active = false;
-                    }
-                } else {
-                    std::lock_guard<std::mutex> lock(gAimWorkerMutex);
-                    if (gAimWorkerState.seq == snap.seq) gAimWorkerState.active = false;
-                }
-
-                std::unique_lock<std::mutex> lock(gAimWorkerMutex);
-                gAimWorkerCv.wait_for(lock, std::chrono::microseconds(2500),
-                    [&]() { return !gAimWorkerState.active || gAimWorkerState.seq != activeSeq; });
-            }
-        }).detach();
-    });
-}
-} // namespace
-
-void KernelUpdateAimWorker(uint64_t module, uint64_t match, uint64_t local,
-    uint64_t target, bool isNeck, float aimSpeed) {
-    EnsureAimWorkerStarted();
-    {
-        std::lock_guard<std::mutex> lock(gAimWorkerMutex);
-        const bool targetChanged = !gAimWorkerState.active || gAimWorkerState.module != module ||
-                                   gAimWorkerState.match != match || gAimWorkerState.local != local ||
-                                   gAimWorkerState.target != target || gAimWorkerState.isNeck != isNeck;
-        gAimWorkerState.active = true;
-        gAimWorkerState.module = module;
-        gAimWorkerState.match = match;
-        gAimWorkerState.local = local;
-        gAimWorkerState.target = target;
-        gAimWorkerState.isNeck = isNeck;
-        gAimWorkerState.aimSpeed = aimSpeed;
-        if (targetChanged) ++gAimWorkerState.seq;
-    }
-    gAimWorkerCv.notify_one();
-}
-
-void KernelStopAimWorker(void) {
-    std::lock_guard<std::mutex> lock(gAimWorkerMutex);
-    if (gAimWorkerState.active) {
-        gAimWorkerState.active = false;
-        ++gAimWorkerState.seq;
-    }
-}
 static bool ReadTaskImagePath(mach_port_t task, mach_vm_address_t address,
                           char *buffer, size_t capacity) {
     if (!buffer || capacity < 2 || !isVaildPtr(address)) return false;

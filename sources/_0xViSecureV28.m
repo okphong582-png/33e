@@ -35,8 +35,7 @@ static NSHashTable<UIView *> *ProtectedViews(void) {
             objc_setAssociatedObject(self, &OriginalCaptureMaskKey, original, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         NSInteger mask = hide ? (original.integerValue | (1 << 1) | (1 << 4)) : original.integerValue;
-        if([[self.layer valueForKey:@"disableUpdateMask"] integerValue]!=mask)
-            [self.layer setValue:@(mask) forKey:@"disableUpdateMask"];
+        [self.layer setValue:@(mask) forKey:@"disableUpdateMask"];
         return [[self.layer valueForKey:@"disableUpdateMask"] integerValue] == mask;
     } @catch (NSException *exception) { return NO; }
 }

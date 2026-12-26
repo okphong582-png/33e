@@ -21,7 +21,7 @@ struct Selection {
         const float distance = std::fmin(1.0f, meters / maxMeters);
         // Mild hysteresis prevents equal candidates from flickering, but a
         // clearly closer / better-aligned candidate can replace the old one.
-        const float score = 0.75f * direction + 0.25f * distance - (id == previous ? 0.025f : 0);
+        const float score = 0.75f * direction + 0.25f * distance - (id == previous ? 0.12f : 0);
         if (score < bestScore || (score == bestScore && id < target)) {
             bestScore = score;
             target = id;

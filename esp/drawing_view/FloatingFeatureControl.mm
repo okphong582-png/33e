@@ -1,4 +1,3 @@
-#include "mahoa.h"
 #import "FloatingFeatureControl.h"
 #import "ESPPrefs.h"
 #import "../../sources/MizzeTheme.h"
@@ -65,7 +64,7 @@
     _tint.backgroundColor = active ? [MizzeMint() colorWithAlphaComponent:0.18] : [UIColor colorWithWhite:1 alpha:0.03];
     _tint.layer.borderColor = [(active ? MizzeMint() : UIColor.whiteColor) colorWithAlphaComponent:0.55].CGColor;
     _icon.tintColor = active ? MizzeMint() : [UIColor colorWithWhite:1 alpha:0.75];
-    self.accessibilityValue = active ? NSSENCRYPT("Bật") : NSSENCRYPT("Tắt");
+    self.accessibilityValue = active ? @"Bật" : @"Tắt";
 }
 - (void)clampToSuperview {
     if (!self.superview) return;
@@ -76,8 +75,8 @@
     self.frame = frame;
 }
 - (void)savePosition {
-    ESPPrefsSetFloat([_featureKey stringByAppendingString:NSSENCRYPT("FloatX")], self.frame.origin.x);
-    ESPPrefsSetFloat([_featureKey stringByAppendingString:NSSENCRYPT("FloatY")], self.frame.origin.y);
+    ESPPrefsSetFloat([_featureKey stringByAppendingString:@"FloatX"], self.frame.origin.x);
+    ESPPrefsSetFloat([_featureKey stringByAppendingString:@"FloatY"], self.frame.origin.y);
 }
 - (void)drag:(UIPanGestureRecognizer *)pan {
     if (pan.state == UIGestureRecognizerStateBegan) _dragCenter = self.center;

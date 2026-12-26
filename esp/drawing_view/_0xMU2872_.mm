@@ -98,29 +98,15 @@ static const CGFloat kMenuButtonSize = 60.0f;
 - (void)setupMenuButton {
     _menuButton = [UIButton buttonWithType:UIButtonTypeCustom];
     _menuButton.frame = CGRectMake(20, 100, kMenuButtonSize, kMenuButtonSize);
-    _menuButton.backgroundColor=[UIColor colorWithRed:.05 green:.08 blue:.14 alpha:.72];
+    _menuButton.backgroundColor=UIColor.blackColor;
     _menuButton.layer.cornerRadius=kMenuButtonSize*.5;
-    _menuButton.layer.borderWidth=1.1;
-    _menuButton.layer.borderColor=[UIColor colorWithWhite:1 alpha:.42].CGColor;
+    _menuButton.layer.borderWidth=.5;
+    _menuButton.layer.borderColor=[UIColor colorWithWhite:1 alpha:.18].CGColor;
     _menuButton.layer.zPosition=999;
     _menuButton.clipsToBounds=YES;
-    CAGradientLayer *btnSheen = [CAGradientLayer layer];
-    btnSheen.frame = _menuButton.bounds;
-    btnSheen.cornerRadius = kMenuButtonSize * .5;
-    btnSheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:.24].CGColor,
-                        (id)[UIColor colorWithWhite:1 alpha:.03].CGColor,
-                        (id)[UIColor colorWithRed:.36 green:.76 blue:1 alpha:.16].CGColor];
-    btnSheen.locations = @[@0, @.5, @1];
-    btnSheen.startPoint = CGPointMake(0, 0);
-    btnSheen.endPoint = CGPointMake(1, 1);
-    [_menuButton.layer addSublayer:btnSheen];
     [_menuButton setImage:MizzeLogoImage() forState:UIControlStateNormal];
-    _menuButton.imageEdgeInsets = UIEdgeInsetsMake(4, 4, 4, 4);
     _menuButton.imageView.contentMode=UIViewContentModeScaleAspectFit;
-    _menuButton.imageView.layer.cornerRadius=(kMenuButtonSize-8)*.5;
-    _menuButton.imageView.clipsToBounds=YES;
-    [_menuButton bringSubviewToFront:_menuButton.imageView];
-    _menuButton.accessibilityLabel=NSSENCRYPT("Mở menu Mizze");
+    _menuButton.accessibilityLabel=@"Mở menu Mizze";
     [_menuButton addTarget:self action:@selector(togglePanel) forControlEvents:UIControlEventTouchUpInside];
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragNativeButton:)];
     [_menuButton addGestureRecognizer:pan];
@@ -151,8 +137,8 @@ static const CGFloat kMenuButtonSize = 60.0f;
     _menuButton.center = CGPointMake(_buttonDragStartCenter.x + delta.x, _buttonDragStartCenter.y + delta.y);
     [self setNeedsLayout]; [self layoutIfNeeded];
     if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
-        [NSUserDefaults.standardUserDefaults setFloat:_menuButton.frame.origin.x forKey:NSSENCRYPT("FloatingMenuBtnX")];
-        [NSUserDefaults.standardUserDefaults setFloat:_menuButton.frame.origin.y forKey:NSSENCRYPT("FloatingMenuBtnY")];
+        [NSUserDefaults.standardUserDefaults setFloat:_menuButton.frame.origin.x forKey:@"FloatingMenuBtnX"];
+        [NSUserDefaults.standardUserDefaults setFloat:_menuButton.frame.origin.y forKey:@"FloatingMenuBtnY"];
     }
 }
 
@@ -403,25 +389,25 @@ static const CGFloat kMenuButtonSize = 60.0f;
 #ifdef MIZZE_GAME_VN
     NSArray *keys = @[];
 #else
-    NSArray *keys = @[NSSENCRYPT("GhostMode"), NSSENCRYPT("FakeLag"), NSSENCRYPT("RunSpeed"), NSSENCRYPT("AutoFire"), NSSENCRYPT("Fly")];
+    NSArray *keys = @[@"GhostMode", @"FakeLag", @"RunSpeed", @"AutoFire", @"Fly"];
 #endif
-    NSArray *titles = @[NSSENCRYPT("Ghost"), NSSENCRYPT("FakeLag"), NSSENCRYPT("Speed"), NSSENCRYPT("AimKill"), NSSENCRYPT("Fly")];
-    NSArray *symbols = @[NSSENCRYPT("person.fill"), NSSENCRYPT("pause.circle.fill"), NSSENCRYPT("figure.walk"), NSSENCRYPT("scope"), NSSENCRYPT("airplane")];
+    NSArray *titles = @[@"Ghost", @"FakeLag", @"Speed", @"AimKill", @"Fly"];
+    NSArray *symbols = @[@"person.fill", @"pause.circle.fill", @"figure.walk", @"scope", @"airplane"];
     for (NSString *key in self.quickControls.allKeys)
         if (![keys containsObject:key]) {
             [self.quickControls[key] removeFromSuperview];[self.quickControls removeObjectForKey:key];
         }
     const NSUInteger rows = MAX(1, MIN(keys.count, (NSUInteger)MAX(1, std::floor((self.bounds.size.height - 12) / 88))));
     for (NSUInteger i = 0; i < keys.count; ++i) {
-        NSString *key = keys[i], *shownKey = [key stringByAppendingString:NSSENCRYPT("Floating")];
-        const BOOL shown = !ESPPrefsBool(NSSENCRYPT("HideFeatureButtons"), NO) && ESPPrefsBool(shownKey, ESPPrefsBool(key, NO));
+        NSString *key = keys[i], *shownKey = [key stringByAppendingString:@"Floating"];
+        const BOOL shown = !ESPPrefsBool(@"HideFeatureButtons", NO) && ESPPrefsBool(shownKey, ESPPrefsBool(key, NO));
         FloatingFeatureControl *control = self.quickControls[key];
         if (!shown) { [control removeFromSuperview]; [self.quickControls removeObjectForKey:key]; continue; }
         if (!control) {
             control = [[FloatingFeatureControl alloc] initWithKey:key title:titles[i] symbol:symbols[i]];
-            CGFloat x = ESPPrefsFloat([key stringByAppendingString:NSSENCRYPT("FloatX")], MAX(8, self.bounds.size.width - 90 - (i / rows) * 84));
+            CGFloat x = ESPPrefsFloat([key stringByAppendingString:@"FloatX"], MAX(8, self.bounds.size.width - 90 - (i / rows) * 84));
             CGFloat top = MAX(8, MIN(70, self.bounds.size.height - rows * 88 - 12));
-            CGFloat y = ESPPrefsFloat([key stringByAppendingString:NSSENCRYPT("FloatY")], top + (i % rows) * 88);
+            CGFloat y = ESPPrefsFloat([key stringByAppendingString:@"FloatY"], top + (i % rows) * 88);
             control.frame = CGRectMake(x, y, 76, 80);
             [control addTarget:self action:@selector(toggleQuickFeature:) forControlEvents:UIControlEventTouchUpInside];
             self.quickControls[key] = control; [self addSubview:control];
@@ -441,7 +427,7 @@ static const CGFloat kMenuButtonSize = 60.0f;
     NSString *key = control.featureKey;
     BOOL active = ESPPrefsBool(key, NO);
     // Keep the quick button after tapping OFF so it can be turned back ON.
-    ESPPrefsSetBool([key stringByAppendingString:NSSENCRYPT("Floating")], YES);
+    ESPPrefsSetBool([key stringByAppendingString:@"Floating"], YES);
     ESPPrefsSetBool(key, !active); ESPSyncFromPrefs();
     [self reloadFloatingAuxButtonsFromPrefs];
 }

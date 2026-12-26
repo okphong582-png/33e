@@ -42,41 +42,6 @@ void RenderESPSnapline(ESPGeometryBuffers *buffers, const Vector3 &origin,
     buffers->snaplineDirty=true;
 }
 
-static void AddSkeleton(ESPGeometryBuffers *buffers, uint64_t pawn,
-                        const Vector3 &head, const Vector3 &hip, float *matrix,
-                        float width, float height, float vpWidth, float vpHeight) {
-    if (!isBone || !buffers->bonePath) return;
-    // A small stick figure: no elbows/toes, one shared path per frame.
-    using Reader = uint64_t (*)(uint64_t);
-    const Reader readers[] = {getLeftShoulder, getRightShoulder,
-        getLeftHand, getRightHand, getLeftAnkle, getRightAnkle};
-    Vector3 world[9] = {head, hip}, screen[9]{};
-    bool valid[9]{};
-    for (int i=0;i<6;++i) world[i+2]=getPositionExt(readers[i](pawn));
-    for (int i=0;i<8;++i)
-        valid[i]=ValidPosition(world[i]) && Vector3::Distance(world[i],hip)<=3.0f;
-    if (valid[2] && valid[3]) {world[8]=(world[2]+world[3])*0.5f;valid[8]=true;}
-    for (int i=0;i<9;++i) {
-        if (!valid[i]) continue;
-        screen[i]=WorldToScreenLayer(world[i],matrix,vpWidth,vpHeight,width,height);
-        valid[i]=ValidPosition(screen[i]) && screen[i].z>0.001f;
-    }
-    for (const auto &edge : ESPReferenceStyle::SimpleEdges) {
-        int a=edge[0],b=edge[1];
-        if (!valid[a] || !valid[b]) continue;
-        AddLine(buffers->bonePath,CGPointMake(screen[a].x,screen[a].y),
-                CGPointMake(screen[b].x,screen[b].y),width,height);
-        buffers->boneDirty=true;
-    }
-    if (valid[0] && valid[1]) {
-        CGFloat radius=MAX(1.0f,MIN(3.2f,std::hypot(screen[0].x-screen[1].x,screen[0].y-screen[1].y)*0.08f));
-        if (screen[0].x>=radius && screen[0].x<=width-radius && screen[0].y>=radius && screen[0].y<=height-radius) {
-            CGPathAddEllipseInRect(buffers->bonePath,nullptr,CGRectMake(screen[0].x-radius,screen[0].y-radius,2*radius,2*radius));
-            buffers->boneDirty=true;
-        }
-    }
-}
-
 BOOL RenderFOVCirclePath(CGMutablePathRef path, float w, float h, BOOL enabled, float radius) {
     if (!path || !enabled || radius <= 0 || w <= 0 || h <= 0) return NO;
     CGPathAddEllipseInRect(path, nullptr, CGRectMake(w / 2 - radius, h / 2 - radius, radius * 2, radius * 2));
@@ -89,7 +54,7 @@ void _0x35572DA(ESPGeometryBuffers *buffers, ESPAddTextCallback textCallback,
                float width, float height, float vpWidth, float vpHeight) {
     if (!buffers || !matrix || !isVaildPtr(pawn) || hp <= 0 ||
         !std::isfinite(distance) || width <= 0 || height <= 0 ||
-        (!isBox && !isBone && !isHeadRedDot && !isLine && !isHealth && !isDis && !isName)) return;
+        (!isBox && !isHeadRedDot && !isLine && !isHealth && !isDis && !isName)) return;
 
     const Vector3 head = getPositionExt(getHead(pawn));
     if (!ValidPosition(head) || !ValidPosition(hip)) return;
@@ -104,7 +69,6 @@ void _0x35572DA(ESPGeometryBuffers *buffers, ESPAddTextCallback textCallback,
     // Phần còn lại chỉ vẽ khi đầu địch thực sự trong FOV
     if (!headOnScreen) return;
 
-    AddSkeleton(buffers, pawn, head, hip, matrix, width, height, vpWidth, vpHeight);
     if (!isBox && !isHealth && !isDis && !isName) {
         if (isHeadRedDot && headOnScreen && buffers->boxKnockPath) {
             CGPathAddEllipseInRect(buffers->boxKnockPath, nullptr,
@@ -167,8 +131,8 @@ void _0x35572DA(ESPGeometryBuffers *buffers, ESPAddTextCallback textCallback,
         }
         UIColor *nameColor = UIColor.whiteColor;
         if (nick.length > 20) nick = [[nick substringToIndex:20] stringByAppendingString:@"…"];
-        textCallback(context, nick, CGRectMake((minX + maxX) / 2.0f - 85.0f, minY - 20.0f, 170.0f, 16.0f),
-                     nameColor, 10.5f, NO);
+        textCallback(context, nick, CGRectMake((minX + maxX) / 2.0f - 85.0f, minY - 23.0f, 170.0f, 19.0f),
+                     nameColor, 12.5f, NO);
     }
 
     CGMutablePathRef boxPath = knocked ? buffers->boxKnockPath : (bot ? buffers->boxBotPath : buffers->boxPlayerPath);
@@ -221,7 +185,8 @@ void _0x35572DA(ESPGeometryBuffers *buffers, ESPAddTextCallback textCallback,
             buffers->hpBackgroundDirty |= addBar(buffers->hpBackgroundPath,
                 CGRectMake(barX - 1, minY - 1, barWidth + 2, boxHeight + 2));
             if (filled >= 0.5f) {
-                const auto band = OverlayHealth::Band(ratio, gHealthRedPercent, gHealthYellowPercent);
+                const auto band = OverlayHealth::Band(ratio, ESPPrefsFloat(@"HealthRedPercent",25),
+                    ESPPrefsFloat(@"HealthYellowPercent",50));
                 CGMutablePathRef fill = band == OverlayHealth::Color::Mint ? buffers->hpFillPath :
                     (band == OverlayHealth::Color::Yellow ? buffers->hpWarningPath : buffers->hpCriticalPath);
                 if (addBar(fill, CGRectMake(barX, maxY - filled, barWidth, filled))) {
@@ -246,3 +211,4 @@ void _0x35572DA(ESPGeometryBuffers *buffers, ESPAddTextCallback textCallback,
                      UIColor.whiteColor, 11.5, NO);
     }
 }
+

@@ -1,8 +1,3 @@
-#import "../../sources/MizzeLicense.h"
-#include "../Core/Cosmetics.h"
-#import "../../sources/MizzeLeaseAccess.h"
-#import "../../sources/MizzeStreamer.h"
-
 #include "../Core/AimSelection.h"
 #ifdef MIZZE_KERNEL_BACKEND
 #include "../Core/KernelMemory.h"
@@ -45,8 +40,6 @@
 #include <condition_variable>
 #include <map>
 
-
-
 uint64_t Moudule_Base = -1;
 static BOOL gMatchReady = NO;
 NSNotificationName const ESPMatchReadyChangedNotification = @"ESPMatchReadyChanged";
@@ -62,7 +55,6 @@ float percent = 0.0f;
 // ✅ BIẾN ESP (GIỮ LẠI)
 // ============================================================
 bool isBox        = YES;
-bool isBone       = NO;
 bool isCount      = NO;
 bool isHealth     = YES;
 bool isName       = YES;
@@ -77,7 +69,6 @@ static float silentFovPercent = 18.0f;
 static float silentMaxDistance = 100.0f;
 static bool silentAutoConfig = true;
 static uint32_t silentHeadPercent = 75;
-static uint32_t silentYellowHP = 0, silentRedHP = 0;
 static float activeSilentFov = 18;
 static AimModePolicy::Type gAimType = AimModePolicy::Type::Head;
 static AimModePolicy::Activation gAimActivation = AimModePolicy::Activation::Off;
@@ -97,16 +88,42 @@ static Vector3  gAimLockedHead  = {};
 static Quaternion gAimSmoothed      = {0,0,0,1};
 static bool       gAimSmoothedValid = false;
 static float      gAimSpeed         = 180.0f;
-static float      gESPMaxDistance   = 110.0f; // khoảng cách tối đa hiển thị ESP (mét)
-float             gHealthRedPercent    = 25.0f;
-float             gHealthYellowPercent = 50.0f;
-
+static float      gESPMaxDistance   = 150.0f;
 
 static bool gESPPrefsLoadedOnce = false;
 static NSUInteger gRenderPrefsRevision = 0;
 static bool gBalancedRender = false;
 static bool gNoReload = false;
 static bool gFastFire = false;
+
+struct SmoothedBoxEntry {
+    CGRect rect = CGRectZero;
+    bool valid = false;
+    uint64_t lastSeenFrame = 0;
+};
+
+struct TopHealthBarItem {
+    CGFloat centerX = 0.0;
+    CGFloat topY = 0.0;
+    CGFloat refWidth = 36.0;
+    float ratio = 0.0f;
+};
+
+static std::unordered_map<uint64_t, SmoothedBoxEntry> gSmoothedBoxes;
+static std::vector<TopHealthBarItem> gTopHealthBars;
+static uint64_t gFrameCounter = 0;
+
+static inline UIColor *ESVCyanSampleColor(void) {
+    return [UIColor colorWithRed:0.04 green:0.93 blue:1.0 alpha:1.0];
+}
+
+static inline UIColor *ESPWhiteHealthFillColor(void) {
+    return [UIColor colorWithWhite:1.0 alpha:0.96];
+}
+
+static inline UIColor *ESPWhiteHealthFrameColor(void) {
+    return [UIColor colorWithWhite:1.0 alpha:0.35];
+}
 
 // ============================================================
 // ✅ SYNC PREFS - ESP & AIMBOT
@@ -121,7 +138,6 @@ void ESPSyncFromPrefs(void) {
     MizzePrepareCompactPrefs();
     const bool espEnabled = ESPPrefsBool(@"ESPEnabled", YES);
     isBox        = espEnabled && ESPPrefsBool(KH_NS("Box"),        YES);
-    isBone       = espEnabled && ESPPrefsBool(@"Skeleton", NO);
     isHealth     = espEnabled && ESPPrefsBool(KH_NS("Health"),     YES);
     isName       = espEnabled && ESPPrefsBool(KH_NS("Name"),       YES);
     isDis        = espEnabled && ESPPrefsBool(KH_NS("Dis"),        YES);
@@ -142,7 +158,6 @@ void ESPSyncFromPrefs(void) {
     if (silentEnabled != isSilentAim) {
         gAimLockTarget = 0;
         gAimSmoothedValid = false;
-        SilentAimSetEnabled(silentEnabled);
     }
     isSilentAim = silentEnabled;
     gAutoSwap = false;
@@ -166,36 +181,28 @@ void ESPSyncFromPrefs(void) {
     silentFovPercent = ESPPrefsFloat(@"SilentFovSize", 18);
     silentAutoConfig = ESPPrefsBool(@"SilentAutoConfig", YES);
     silentHeadPercent = SilentAimPolicy::HeadPercent(ESPPrefsFloat(@"SilentHeadPercent", 75));
-    silentYellowHP = (uint32_t)std::max(0.0f,std::min(500.0f,ESPPrefsFloat(@"SilentYellowHP",0)));
-    silentRedHP = (uint32_t)std::max(0.0f,std::min(500.0f,ESPPrefsFloat(@"SilentRedHP",0)));
     activeSilentFov = SilentAimPolicy::Resolve(false, silentAutoConfig, silentFovPercent, silentMaxDistance).fov;
     silentMaxDistance = ESPPrefsFloat(@"SilentMaxDistance", 100);
     if (!std::isfinite(silentMaxDistance)) silentMaxDistance = 100;
     silentMaxDistance = std::max(10.0f, std::min(150.0f, silentMaxDistance));
     gNoReload = legacyModesAvailable && (gAutoFire || ESPPrefsBool(@"ShootNoReload", NO));
-    // AimKill must use ordinary weapon timing even if manual fast fire is saved.
     gFastFire = legacyModesAvailable && !gAutoFire && ESPPrefsBool(@"FastFire", NO);
     SyncWeaponFeatureSwitches(Moudule_Base, gNoReload, gFastFire, gAutoFire);
     gAimSpeed       = ESPPrefsFloat(@"AimSpeed", 180.0f);
-    gHealthRedPercent    = ESPPrefsFloat(@"HealthRedPercent", 25.0f);
-    gHealthYellowPercent = ESPPrefsFloat(@"HealthYellowPercent", 50.0f);
-    gESPMaxDistance = ESPPrefsFloat(@"ESPMaxDistance", 110.0f);
-    if (!std::isfinite(gESPMaxDistance)) gESPMaxDistance = 110;
+    gESPMaxDistance = ESPPrefsFloat(@"ESPMaxDistance", 150.0f);
+    if (!std::isfinite(gESPMaxDistance)) gESPMaxDistance = 150;
     if (gESPMaxDistance < 30.0f)  gESPMaxDistance = 30.0f;
-    if (gESPMaxDistance > 110.0f) gESPMaxDistance = 110.0f;
+    if (gESPMaxDistance > 500.0f) gESPMaxDistance = 500.0f;
     gESPPrefsLoadedOnce = true;
     ++gRenderPrefsRevision;
 
     isCount = espEnabled && ESPPrefsBool(@"EnemyCount",YES);
 }
 
-// Nhả aim lock → frame kế tiếp chọn lại target trong FOV mới
 void ESPClearAimLock(void) {
     gAimLockTarget    = 0;
     gAimSmoothedValid = false;
 }
-
-
 
 static const NSUInteger kMaxTextLayerPoolSize = 128;
 
@@ -213,7 +220,6 @@ struct COW_GamePlay_IHAAMHPPLMG_o {
 COW_GamePlay_IHAAMHPPLMG_o originalPlayerID;
 BOOL hasSavedOriginalID = false;
 
-// ─── Frame Cache ──────────────────────────────
 static uint64_t cachedMatchGame  = 0;
 static uint64_t cachedCamera     = 0;
 static uint64_t cachedMatch      = 0;
@@ -250,8 +256,8 @@ static NSString *AimStateDescription(int state) {
     }
 }
 
-// ─── Helpers ──────────────────────────────────
 static inline float Clamp01f(float v) {
+    if (!std::isfinite(v)) return 0.0f;
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
 }
 
@@ -259,23 +265,16 @@ static inline void ESPReleasePath(CGMutablePathRef p) { if (p) CGPathRelease(p);
 
 static inline ESPGeometryBuffers ESPGeometryBuffersCreate(void) {
     ESPGeometryBuffers b{};
-    if (isBone) b.bonePath = CGPathCreateMutable();
     if (isBox) {
         b.boxBotPath = CGPathCreateMutable();
         b.boxPlayerPath = CGPathCreateMutable();
     }
     if (isBox || isHeadRedDot) b.boxKnockPath = CGPathCreateMutable();
     if (isLine) b.snaplinePath = CGPathCreateMutable();
-    if (isHealth) {
-        b.hpBackgroundPath = CGPathCreateMutable();
-        b.hpFillPath = CGPathCreateMutable();
-        b.hpWarningPath = CGPathCreateMutable();
-        b.hpCriticalPath = CGPathCreateMutable();
-    }
 
-    b.boxBotDirty = b.boneDirty = b.axisYDirty = NO;
-    b.hpBackgroundDirty = b.hpFillDirty          = NO;
-    b.aimAssistDirty = b.alertDirty              = NO;
+    b.boxBotDirty = b.axisYDirty = NO;
+    b.hpBackgroundDirty = b.hpFillDirty = b.hpCriticalDirty = NO;
+    b.aimAssistDirty = b.alertDirty = NO;
     return b;
 }
 
@@ -288,7 +287,6 @@ static inline void ESPGeometryBuffersRelease(ESPGeometryBuffers *b) {
     ESPReleasePath(b->boxKnockPath);
     ESPReleasePath(b->axisZPath);
 
-    ESPReleasePath(b->bonePath);
     ESPReleasePath(b->snaplinePath);
     ESPReleasePath(b->hpBackgroundPath);
     ESPReleasePath(b->hpFillPath);
@@ -301,48 +299,121 @@ static inline void ESPGeometryBuffersRelease(ESPGeometryBuffers *b) {
 
 static inline void ApplyPath(CAShapeLayer *layer, CGMutablePathRef path, bool dirty) {
     if (!layer) return;
-    if (dirty && path) layer.path = path;
-    else if (layer.path != nil) layer.path = nil;
+    layer.path = (dirty && path) ? path : nil;
 }
 
-// ─── Box ──────────────────────────────────────
-static inline void ESPAddBox(CGMutablePathRef path, CGRect rect) {
-    if (path) CGPathAddRect(path, NULL, rect);
-}
-
-// ─── Snapline ──
 static inline void ESPAddSnapline(CGMutablePathRef path, CGPoint start, CGPoint end) {
-    if (path) {
-        CGPathMoveToPoint(path, NULL, start.x, start.y);
-        CGPathAddLineToPoint(path, NULL, end.x, end.y);
+    if (!path) return;
+    if (!std::isfinite(start.x) || !std::isfinite(start.y) ||
+        !std::isfinite(end.x) || !std::isfinite(end.y)) return;
+    CGPathMoveToPoint(path, NULL, start.x, start.y);
+    CGPathAddLineToPoint(path, NULL, end.x, end.y);
+}
+
+static inline CGFloat SmoothDeltaCGFloat(CGFloat current, CGFloat target, CGFloat alpha, CGFloat deadzone) {
+    const CGFloat diff = target - current;
+    if (std::fabs(diff) < deadzone) return current;
+    return current + diff * alpha;
+}
+
+static inline bool ComputeStabilizedBoxRect(uint64_t pawnKey, uint64_t frameId,
+                                        const Vector3 &headPos, const Vector3 &hipPos,
+                                        float *matrix, CGFloat vw, CGFloat vh,
+                                        CGFloat vpW, CGFloat vpH, CGRect *outRect) {
+    if (!outRect || !matrix || vw <= (CGFloat)1.0 || vh <= (CGFloat)1.0) return false;
+    if (!std::isfinite(headPos.x) || !std::isfinite(headPos.y) || !std::isfinite(headPos.z) ||
+        !std::isfinite(hipPos.x) || !std::isfinite(hipPos.y) || !std::isfinite(hipPos.z)) return false;
+
+    const Vector3 scTop = WorldToScreenLayer({headPos.x, headPos.y + 0.16f, headPos.z}, matrix, vpW, vpH, vw, vh);
+    const Vector3 scBot = WorldToScreenLayer({hipPos.x, hipPos.y - 0.72f, hipPos.z}, matrix, vpW, vpH, vw, vh);
+    if (scTop.z <= 0.001f || scBot.z <= 0.001f) return false;
+    if (!std::isfinite(scTop.x) || !std::isfinite(scTop.y) ||
+        !std::isfinite(scBot.x) || !std::isfinite(scBot.y)) return false;
+
+    const CGFloat rawH = static_cast<CGFloat>(scBot.y - scTop.y);
+    if (rawH <= (CGFloat)4.0 || rawH > vh * (CGFloat)1.5) return false;
+
+    const CGFloat h = std::min<CGFloat>(vh * (CGFloat)0.88, rawH);
+    const CGFloat w = std::max<CGFloat>((CGFloat)6.0, h * (CGFloat)0.48);
+    const CGFloat x = static_cast<CGFloat>(scTop.x) - w * (CGFloat)0.5;
+    const CGFloat y = static_cast<CGFloat>(scTop.y);
+    const CGRect rawRect = CGRectMake(x, y, w, h);
+
+    SmoothedBoxEntry &entry = gSmoothedBoxes[pawnKey];
+    if (!entry.valid || (frameId > entry.lastSeenFrame && frameId - entry.lastSeenFrame > 6)) {
+        entry.rect = rawRect;
+        entry.valid = true;
+        entry.lastSeenFrame = frameId;
+        *outRect = rawRect;
+        return true;
+    }
+
+    const CGFloat heightRatioChange = std::fabs(rawRect.size.height - entry.rect.size.height) /
+                                    std::max<CGFloat>((CGFloat)1.0, entry.rect.size.height);
+    const CGFloat alpha = (heightRatioChange > (CGFloat)0.25) ? (CGFloat)0.12 : (CGFloat)0.22;
+    const CGFloat deadzone = (CGFloat)1.2;
+
+    entry.rect = CGRectMake(
+        SmoothDeltaCGFloat(entry.rect.origin.x, rawRect.origin.x, alpha, deadzone),
+        SmoothDeltaCGFloat(entry.rect.origin.y, rawRect.origin.y, alpha, deadzone),
+        SmoothDeltaCGFloat(entry.rect.size.width, rawRect.size.width, alpha, deadzone),
+        SmoothDeltaCGFloat(entry.rect.size.height, rawRect.size.height, alpha, deadzone)
+    );
+    entry.lastSeenFrame = frameId;
+    *outRect = entry.rect;
+    return true;
+}
+
+static inline void CleanupStaleSmoothedBoxes(uint64_t frameId) {
+    for (auto it = gSmoothedBoxes.begin(); it != gSmoothedBoxes.end(); ) {
+        if (frameId > it->second.lastSeenFrame && frameId - it->second.lastSeenFrame > 15) {
+            it = gSmoothedBoxes.erase(it);
+        } else {
+            ++it;
+        }
     }
 }
 
-// ─── Thanh máu ────────────────────────────────
-static inline void ESPAddHealthBar(CGMutablePathRef bgPath, CGMutablePathRef fillPath,
-                                   CGRect boxRect, float hp) {
-    if (!bgPath || !fillPath) return;
+static inline void BuildTopHorizontalHealthPaths(const std::vector<TopHealthBarItem> &items,
+                                                 CGMutablePathRef *outFramePath,
+                                                 CGMutablePathRef *outFillPath) {
+    if (!outFramePath || !outFillPath) return;
+    *outFramePath = NULL;
+    *outFillPath = NULL;
+    if (!isHealth || items.empty()) return;
 
-    const CGFloat barW = 2.0f;
-    const CGFloat gap  = 2.0f;
-    const CGFloat bdr  = 0.5f;
+    CGMutablePathRef framePath = CGPathCreateMutable();
+    CGMutablePathRef fillPath = CGPathCreateMutable();
+    bool hasAny = false;
 
-    CGFloat x = boxRect.origin.x - gap - barW;
-    CGFloat y = boxRect.origin.y;
-    CGFloat h = boxRect.size.height;
+    for (const auto &item : items) {
+        if (!std::isfinite(item.centerX) || !std::isfinite(item.topY)) continue;
+        const float ratio = Clamp01f(item.ratio);
+        if (ratio <= 0.0f) continue;
 
-    CGPathAddRect(bgPath, NULL,
-        CGRectMake(x - bdr, y - bdr, barW + bdr * 2.0f, h + bdr * 2.0f));
+        const CGFloat baseW = (std::isfinite(item.refWidth) && item.refWidth > (CGFloat)0.0) ? item.refWidth : (CGFloat)36.0;
+        const CGFloat barW = std::min<CGFloat>((CGFloat)52.0, std::max<CGFloat>((CGFloat)30.0, baseW * (CGFloat)0.95));
+        const CGFloat barH = (CGFloat)2.4;
+        const CGFloat gapAboveTop = (CGFloat)4.5;
 
-    CGFloat fillH = h * Clamp01f(hp);
-    CGFloat fillY = y + (h - fillH);
-    if (fillH > 0.5f)
-        CGPathAddRect(fillPath, NULL, CGRectMake(x, fillY, barW, fillH));
+        const CGFloat barX = item.centerX - barW * (CGFloat)0.5;
+        const CGFloat barY = item.topY - gapAboveTop - barH;
+        CGPathAddRect(framePath, NULL, CGRectMake(barX, barY, barW, barH));
+
+        const CGFloat fillW = std::max<CGFloat>((CGFloat)1.2, std::min<CGFloat>(barW, barW * static_cast<CGFloat>(ratio)));
+        CGPathAddRect(fillPath, NULL, CGRectMake(barX, barY, fillW, barH));
+        hasAny = true;
+    }
+
+    if (hasAny) {
+        *outFramePath = framePath;
+        *outFillPath = fillPath;
+    } else {
+        CGPathRelease(framePath);
+        CGPathRelease(fillPath);
+    }
 }
 
-// ============================================================
-// ✅ FOV CIRCLE - GIỮ NGUYÊN HÀM (không gọi nữa)
-// ============================================================
 static inline BOOL RenderFOVCirclePath(CGMutablePathRef path,
                                         CGFloat vw, CGFloat vh,
                                         BOOL aiming, float fov) {
@@ -358,8 +429,6 @@ static inline BOOL RenderFOVCirclePath(CGMutablePathRef path,
 @property (nonatomic, strong) CADisplayLink          *displayLink;
 @property (nonatomic, strong) UILabel *enemyCountLabel;
 @property (nonatomic, strong) CAShapeLayer           *boxLayer;
-@property (nonatomic, strong) CAShapeLayer           *boneLayer;
-@property(nonatomic,strong) NSArray<CAShapeLayer *> *contrastSources,*contrastStrokes;
 @property (nonatomic, strong) CAShapeLayer           *snaplineLayer;
 @property (nonatomic, strong) CAShapeLayer           *hpBackgroundLayer;
 @property (nonatomic, strong) CAShapeLayer           *hpFillLayer;
@@ -381,8 +450,6 @@ static inline BOOL RenderFOVCirclePath(CGMutablePathRef path,
 @property (nonatomic, strong) CAShapeLayer *axisZLayer;
 @property (nonatomic, assign) CFTimeInterval nextProcessCheck;
 @property (nonatomic, assign) CFTimeInterval nextRenderTime;
-@property (nonatomic, assign) CFTimeInterval lastFrameTime;
-@property (nonatomic, assign) float frameDt;
 @property (nonatomic, assign) NSUInteger appliedRenderRevision;
 @property (nonatomic, assign) CGSize lastFovSize;
 @property (nonatomic, assign) float lastFovRadius;
@@ -398,9 +465,9 @@ static inline BOOL RenderFOVCirclePath(CGMutablePathRef path,
 - (void)centerMenu            { }
 - (void)handlePan:(UIPanGestureRecognizer *)g { }
 
-// ─── FIX TOẠ ĐỘ VÀ SIZE CHỮ ───
 static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
                                 UIColor *color, CGFloat fontSize, BOOL leftAligned) {
+    (void)color;
     if (!ctx || !str) return;
     _0xDAB2826 *view = (__bridge _0xDAB2826 *)ctx;
 
@@ -409,11 +476,11 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
                           frame.size.width,
                           frame.size.height);
 
-    CGFloat finalSize = fontSize;
-
+    CGFloat baseSize = (fontSize > (CGFloat)0.0) ? fontSize : (CGFloat)8.0;
+    CGFloat thinSize = std::min<CGFloat>(baseSize, (CGFloat)8.0);
     [view addText:str frame:f
-            color:color
-         fontSize:finalSize leftAligned:leftAligned];
+            color:ESVCyanSampleColor()
+         fontSize:thinSize leftAligned:leftAligned];
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -426,16 +493,14 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
     self.textLayerPool          = [NSMutableArray array];
 
     [self configureRenderingLayers];
-    self.enemyCountLabel=[UILabel new];
-    self.enemyCountLabel.textAlignment=NSTextAlignmentCenter;
-    self.enemyCountLabel.font=[UIFont monospacedDigitSystemFontOfSize:23 weight:UIFontWeightBold];
-    self.enemyCountLabel.textColor=[UIColor colorWithRed:1 green:.12 blue:.16 alpha:1];
-    self.enemyCountLabel.backgroundColor=UIColor.clearColor;
-    self.enemyCountLabel.layer.shadowColor=UIColor.blackColor.CGColor;
-    self.enemyCountLabel.layer.shadowOpacity=.95;
-    self.enemyCountLabel.layer.shadowOffset=CGSizeMake(0,2);
-    self.enemyCountLabel.layer.shadowRadius=2;
-    self.enemyCountLabel.hidden=YES;
+
+    self.enemyCountLabel = [UILabel new];
+    self.enemyCountLabel.textAlignment = NSTextAlignmentCenter;
+    self.enemyCountLabel.font = [UIFont monospacedDigitSystemFontOfSize:14.0f weight:UIFontWeightLight];
+    self.enemyCountLabel.textColor = ESVCyanSampleColor();
+    self.enemyCountLabel.backgroundColor = UIColor.clearColor;
+    self.enemyCountLabel.layer.shadowOpacity = 0.0f;
+    self.enemyCountLabel.hidden = YES;
     [self addSubview:self.enemyCountLabel];
 #ifdef MIZZE_INJECTED
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(applicationWillResignActive:)
@@ -474,15 +539,10 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
     if (self.superview) self.frame = self.superview.bounds;
 }
 
-
-
 - (void)setupModuleBase {
-    // Lookup returns zero on failure. Retry while waiting for the game and after
-    // a restart; never terminate the floating menu because the game is absent.
-    Moudule_Base = (uint64_t)GetGameModule_Base(const_cast<char *>(MizzeGameProfile::Process()));
+    Moudule_Base = (uint64_t)GetGameModule_Base((char *)KH_STR(MIZZE_GAME_PROCESS_NAME));
 }
 
-// ─── Layer Factory ────────────────────────────
 - (CAShapeLayer *)makeShapeLayer:(UIColor *)stroke fill:(UIColor *)fill
                         lineWidth:(CGFloat)lw zPos:(CGFloat)z {
     CAShapeLayer *l   = [CAShapeLayer layer];
@@ -495,67 +555,49 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
     l.zPosition       = z;
     l.allowsEdgeAntialiasing = NO;
     l.shadowOpacity = 0;
-    l.actions = @{ KH_NS("path"): NSNull.null, KH_NS("hidden"): NSNull.null };
+    l.actions = @{ KH_NS("path"): NSNull.null };
     return l;
 }
 
 - (void)configureRenderingLayers {
-    UIColor *white  = UIColor.whiteColor;
-    UIColor *clear  = UIColor.clearColor;
-    UIColor *yellow = [UIColor colorWithRed:0.95 green:0.79 blue:0.48 alpha:0.9];
+    UIColor *white       = ESPWhiteHealthFillColor();
+    UIColor *hpFrameCol  = ESPWhiteHealthFrameColor();
+    UIColor *hpGreen     = [UIColor colorWithRed:0.20 green:0.86 blue:0.35 alpha:0.96];
+    UIColor *knockRed    = [UIColor colorWithRed:0.96 green:0.20 blue:0.24 alpha:0.96];
 
-    UIColor *hpGreen = [UIColor colorWithRed:0.18 green:0.84 blue:0.51 alpha:1];
-    UIColor *red     = [UIColor colorWithRed:0.9 green:0.55 blue:0.55 alpha:0.8];
+    self.axisZLayer      = [self makeShapeLayer:knockRed fill:nil lineWidth:0.65f zPos:1];
+    self.boxKnockLayer   = [self makeShapeLayer:white fill:nil lineWidth:0.80f zPos:3];
 
-    self.axisZLayer  = [self makeShapeLayer:red fill:nil lineWidth:0.5f zPos:1];
-    self.boxKnockLayer   = [self makeShapeLayer:red fill:nil lineWidth:0.5f zPos:1];
+    self.axisYLayer      = [self makeShapeLayer:white fill:nil lineWidth:0.70f zPos:1];
+    self.axisXLayer      = [self makeShapeLayer:white fill:nil lineWidth:0.70f zPos:1];
 
-    self.axisYLayer    = [self makeShapeLayer:yellow fill:nil lineWidth:1.0f zPos:1];
-    self.axisXLayer = [self makeShapeLayer:white fill:nil lineWidth:1.0f zPos:1];
+    self.boxBotLayer     = [self makeShapeLayer:white fill:nil lineWidth:0.80f zPos:3];
+    self.boxPlayerLayer  = [self makeShapeLayer:white fill:nil lineWidth:0.80f zPos:3];
 
-    self.boxBotLayer     = [self makeShapeLayer:yellow fill:nil lineWidth:1.0f zPos:3];
-    self.boxPlayerLayer  = [self makeShapeLayer:white fill:nil lineWidth:1.0f zPos:3];
+    self.fovLayer        = [self makeShapeLayer:[UIColor colorWithWhite:1.0 alpha:0.65] fill:nil lineWidth:0.80f zPos:7];
+    self.ghostLayer      = [self makeShapeLayer:hpGreen fill:nil lineWidth:1.2f zPos:7];
 
-    self.fovLayer        = [self makeShapeLayer:UIColor.whiteColor fill:nil lineWidth:1.5f zPos:7];
-    self.ghostLayer = [self makeShapeLayer:[UIColor colorWithRed:0.46 green:0.86 blue:0.73 alpha:0.95]
-        fill:nil lineWidth:1.8 zPos:7];
-    self.snaplineLayer     = [self makeShapeLayer:white   fill:nil     lineWidth:0.8f zPos:1];
-    self.boneLayer         = [self makeShapeLayer:white   fill:nil     lineWidth:1.0f zPos:2];
-    self.boxLayer          = [self makeShapeLayer:white   fill:nil     lineWidth:0.5f zPos:3];
-    self.hpBackgroundLayer = [self makeShapeLayer:nil     fill:[UIColor colorWithWhite:0.02 alpha:0.9] lineWidth:0 zPos:4];
-    self.hpFillLayer       = [self makeShapeLayer:nil     fill:hpGreen lineWidth:0    zPos:5];
+    self.snaplineLayer   = [self makeShapeLayer:white fill:nil lineWidth:0.60f zPos:1];
+    self.hpWarningLayer  = [self makeShapeLayer:knockRed fill:nil lineWidth:0.68f zPos:1.5];
 
-    self.hpWarningLayer = [self makeShapeLayer:nil fill:[UIColor colorWithRed:1 green:0.72 blue:0.25 alpha:1] lineWidth:0 zPos:5];
-    self.hpCriticalLayer = [self makeShapeLayer:nil fill:[UIColor colorWithRed:1 green:0.27 blue:0.32 alpha:1] lineWidth:0 zPos:5];
-    self.hpHighlightLayer = [self makeShapeLayer:nil fill:[UIColor colorWithWhite:1 alpha:0.4] lineWidth:0 zPos:6];
+    self.boxLayer        = [self makeShapeLayer:white fill:nil lineWidth:0.80f zPos:3];
 
-    self.aimAssistLayer = [self makeShapeLayer:[UIColor colorWithRed:0.46 green:0.86 blue:0.73 alpha:0.9] fill:nil lineWidth:1.6 zPos:7];
-    for (CAShapeLayer *l in @[self.aimAssistLayer, self.ghostLayer, self.hpWarningLayer, self.hpCriticalLayer, self.hpHighlightLayer, self.fovLayer, self.snaplineLayer, self.boneLayer, self.boxLayer,
-                               self.hpBackgroundLayer, self.hpFillLayer,
-                            self.boxBotLayer, self.boxPlayerLayer, self.axisYLayer, self.axisXLayer, self.axisZLayer, self.boxKnockLayer]) {
+    self.hpBackgroundLayer = [self makeShapeLayer:hpFrameCol fill:hpFrameCol lineWidth:0.50f zPos:4.5];
+    self.hpFillLayer       = [self makeShapeLayer:nil fill:white lineWidth:0 zPos:5];
+    self.hpCriticalLayer = [self makeShapeLayer:nil fill:UIColor.clearColor lineWidth:0 zPos:5.5];
+    self.hpCriticalLayer.hidden = YES;
+    self.hpHighlightLayer= nil;
+
+    self.aimAssistLayer  = [self makeShapeLayer:white fill:nil lineWidth:0.75f zPos:7];
+
+    for (CAShapeLayer *l in @[self.aimAssistLayer, self.ghostLayer, self.hpWarningLayer, self.hpBackgroundLayer, self.hpCriticalLayer, self.fovLayer, self.snaplineLayer, self.boxLayer,
+                               self.hpFillLayer, self.boxBotLayer, self.boxPlayerLayer, self.axisYLayer, self.axisXLayer, self.axisZLayer, self.boxKnockLayer]) {
         [self.layer addSublayer:l];
     }
-    self.contrastSources=@[self.boneLayer,self.boxPlayerLayer,self.boxBotLayer,self.boxKnockLayer,self.fovLayer];
-    NSMutableArray *outlines=[NSMutableArray arrayWithCapacity:self.contrastSources.count];
-    for(CAShapeLayer *source in self.contrastSources){
-      CAShapeLayer *outline=[self makeShapeLayer:[UIColor colorWithWhite:0 alpha:.72] fill:nil lineWidth:source.lineWidth+1 zPos:source.zPosition-.1];
-      [self.layer addSublayer:outline];[outlines addObject:outline];
-    }
-    self.contrastStrokes=outlines;
-}
-
-- (void)syncContrastStrokes {
- for(NSUInteger i=0;i<self.contrastSources.count;i++){
-  CAShapeLayer *source=self.contrastSources[i],*outline=self.contrastStrokes[i];
-  if(outline.path!=source.path)outline.path=source.path;
-  if(outline.hidden!=source.hidden)outline.hidden=source.hidden;
-  const CGFloat targetW=source.lineWidth+1.0;
-  if(outline.lineWidth!=targetW)outline.lineWidth=targetW;
- }
 }
 
 - (void)resetTextLayers {
-    for (CATextLayer *l in self.textLayerPool) { if (!l.hidden) l.hidden = YES; }
+    for (CATextLayer *l in self.textLayerPool) l.hidden = YES;
     self.activeTextLayerCount = 0;
 }
 
@@ -568,13 +610,13 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
         layer.contentsScale = UIScreen.mainScreen.scale;
         layer.alignmentMode = kCAAlignmentCenter;
         layer.shadowOpacity = 0.0f;
-        layer.actions = @{ @"position":NSNull.null, @"bounds":NSNull.null, @"frame":NSNull.null, @"string":NSNull.null, @"hidden":NSNull.null, @"foregroundColor":NSNull.null };
+        layer.actions = @{ @"position":NSNull.null, @"bounds":NSNull.null, @"string":NSNull.null, @"hidden":NSNull.null };
         [self.textLayerPool addObject:layer];
         [self.layer addSublayer:layer];
     } else {
         return nil;
     }
-    if (layer.hidden) layer.hidden = NO;
+    layer.hidden = NO;
     self.activeTextLayerCount++;
     return layer;
 }
@@ -582,57 +624,62 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
 - (void)addText:(NSString *)text frame:(CGRect)frame color:(UIColor *)color
        fontSize:(CGFloat)fontSize leftAligned:(BOOL)leftAligned {
     if (!text.length) return;
-    CGFloat fs        = (fontSize > 0) ? fontSize : 9.0f;
+    CGFloat fs        = (fontSize > 0) ? fontSize : 8.0f;
     CATextLayer *l    = [self dequeueTextLayer];
     if (!l) return;
     if (![l.string isEqual:text]) l.string = text;
-    if (!CGRectEqualToRect(l.frame, frame)) l.frame = frame;
-    CGColorRef cg = color.CGColor;
-    if (!l.foregroundColor || !CGColorEqualToColor(l.foregroundColor, cg)) l.foregroundColor = cg;
+    l.frame           = frame;
+    l.foregroundColor = color ? color.CGColor : ESVCyanSampleColor().CGColor;
     if (l.fontSize != fs || !l.font) {
         l.fontSize = fs;
-        l.font = (__bridge CFTypeRef)[UIFont systemFontOfSize:fs weight:UIFontWeightSemibold];
+        l.font = (__bridge CFTypeRef)[UIFont systemFontOfSize:fs weight:UIFontWeightLight];
     }
-    CATextLayerAlignmentMode align = leftAligned ? kCAAlignmentLeft : kCAAlignmentCenter;
-    if (l.alignmentMode != align) l.alignmentMode = align;
+    l.alignmentMode   = leftAligned ? kCAAlignmentLeft : kCAAlignmentCenter;
 }
 
 - (void)applyRenderPreferences {
     if (self.appliedRenderRevision == gRenderPrefsRevision) return;
     self.appliedRenderRevision = gRenderPrefsRevision;
-    UIColor *boxColor = ESPColor(@"BoxColor", 1, 1, 1);
-    self.boxBotLayer.strokeColor = self.boxPlayerLayer.strokeColor = self.boxKnockLayer.strokeColor = boxColor.CGColor;
-    self.axisXLayer.strokeColor = [UIColor colorWithRed:1 green:.36 blue:.4 alpha:1].CGColor;
-    self.axisYLayer.strokeColor = [UIColor colorWithRed:.46 green:.86 blue:.73 alpha:1].CGColor;
-    self.axisZLayer.strokeColor = [UIColor colorWithRed:.36 green:.65 blue:1 alpha:1].CGColor;
-    using namespace ESPReferenceStyle;
-    self.snaplineLayer.strokeColor = ESPColor(@"LineColor",Line.r,Line.g,Line.b).CGColor;
-    self.snaplineLayer.lineWidth = 0.55;
-    self.boneLayer.strokeColor = ESPColor(@"SkeletonColor",Skeleton.r,Skeleton.g,Skeleton.b).CGColor;
-    self.fovLayer.strokeColor = ESPColor(@"FovColor",Fov.r,Fov.g,Fov.b).CGColor;
-    for (CAShapeLayer *layer in @[self.boxBotLayer, self.boxPlayerLayer, self.boxKnockLayer]) {
-        layer.lineWidth = 0.8;
-        layer.opacity = 0.95;
+
+    UIColor *espWhite   = ESPWhiteHealthFillColor();
+    UIColor *hpFrameCol = ESPWhiteHealthFrameColor();
+    UIColor *knockRed   = [UIColor colorWithRed:0.96 green:0.20 blue:0.24 alpha:0.96];
+
+    self.boxBotLayer.strokeColor = self.boxPlayerLayer.strokeColor = self.boxKnockLayer.strokeColor = self.boxLayer.strokeColor = espWhite.CGColor;
+    self.axisXLayer.strokeColor = espWhite.CGColor;
+    self.axisYLayer.strokeColor = espWhite.CGColor;
+    self.axisZLayer.strokeColor = knockRed.CGColor;
+
+    self.snaplineLayer.strokeColor = espWhite.CGColor;
+    self.snaplineLayer.lineWidth = 0.60f;
+    self.hpWarningLayer.strokeColor = knockRed.CGColor;
+    self.hpWarningLayer.lineWidth = 0.68f;
+    self.hpBackgroundLayer.strokeColor = hpFrameCol.CGColor;
+    self.hpBackgroundLayer.fillColor = hpFrameCol.CGColor;
+    self.hpFillLayer.fillColor = espWhite.CGColor;
+    self.hpCriticalLayer.hidden = YES;
+
+    self.fovLayer.strokeColor = [UIColor colorWithWhite:1.0 alpha:0.65].CGColor;
+    self.fovLayer.lineWidth = 0.80f;
+    self.fovLayer.opacity = 0.85f;
+
+    for (CAShapeLayer *layer in @[self.boxBotLayer, self.boxPlayerLayer, self.boxKnockLayer, self.boxLayer]) {
+        layer.lineWidth = 0.80f;
+        layer.opacity = 0.95f;
     }
     for (CAShapeLayer *layer in @[self.axisYLayer, self.axisXLayer, self.axisZLayer]) {
-        layer.lineWidth = 1.35;
-        layer.opacity = .9;
+        layer.lineWidth = 0.70f;
+        layer.opacity = 0.90f;
     }
-    self.boneLayer.lineWidth = 0.85;
-    self.boneLayer.opacity = 0.95;
-    self.fovLayer.lineWidth = 1.4;
-    self.fovLayer.opacity = 0.92;
-    if (@available(iOS 15.0, *)) {
-        if (gBalancedRender) self.displayLink.preferredFrameRateRange = CAFrameRateRangeMake(30, 30, 30);
-        else self.displayLink.preferredFrameRateRange = CAFrameRateRangeMake(60, 120, 120);
-    } else {
-        self.displayLink.preferredFramesPerSecond = gBalancedRender ? 30 : 60;
-    }
+
+    const float fps = gBalancedRender ? 30.0f : 60.0f;
+    if (@available(iOS 15.0, *)) self.displayLink.preferredFrameRateRange = CAFrameRateRangeMake(fps, fps, fps);
+    else self.displayLink.preferredFramesPerSecond = (NSInteger)fps;
 }
 
 - (void)updateFovCircle {
     const CGFloat vw = self.bounds.size.width, vh = self.bounds.size.height;
-    if (!showFov || vw <= 0 || vh <= 0) { self.fovLayer.path = nil; [self syncContrastStrokes]; return; }
+    if (!showFov || vw <= 0 || vh <= 0) { self.fovLayer.path = nil; return; }
     const float radius = gAimType == AimModePolicy::Type::Silent ? SilentAimSelection::Radius(vw, vh, activeSilentFov) :
         AimSelection::Radius(vw, vh, fovPercent);
     if (self.fovLayer.path && CGSizeEqualToSize(self.lastFovSize, self.bounds.size) && self.lastFovRadius == radius) return;
@@ -642,14 +689,9 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
     CGPathRelease(path);
     self.lastFovSize = self.bounds.size;
     self.lastFovRadius = radius;
-    [self syncContrastStrokes];
 }
 
 - (void)updateFrame {
-#ifdef MIZZE_KERNEL_BACKEND
-    MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeESP,&access);
-    if (!MizzeAccessValid(access,MizzeESP,MizzeLeaseNow()) || !MizzeStreamerAllowOverlay()) { [self clearAllContent]; return; }
-#endif
     if (!self.window) return;
 #ifdef MIZZE_INJECTED
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
@@ -659,14 +701,9 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
 #endif
 
     @autoreleasepool {
+        ++gFrameCounter;
+        gTopHealthBars.clear();
         const CFTimeInterval now = CACurrentMediaTime();
-        const double rawDt = (self.lastFrameTime > 0.0) ? (now - self.lastFrameTime) : (1.0 / 60.0);
-        self.lastFrameTime = now;
-        self.frameDt = static_cast<float>(std::max(0.004, std::min(0.05, rawDt)));
-#ifdef MIZZE_KERNEL_BACKEND
-        KernelBeginReadFrame();
-#endif
-        BeginLogicFrame();
         BeginTransformFrame();
         if (now >= self.nextProcessCheck) {
             self.nextProcessCheck = now + 1.0;
@@ -676,10 +713,8 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
         if (!gESPPrefsLoadedOnce) {
             ESPSyncFromPrefs();
         }
-        // Ghost does not depend on a target, gun, ESP dictionary or camera.
         gGhostInstall = GhostModeUpdate(Moudule_Base);
         gPlayerModesInstall = PlayerModesUpdate(Moudule_Base);
-        CosmeticsPoll(Moudule_Base);
         if (now >= gNextGhostRead) {
             gNextGhostRead = now + 0.1;
             gGhostSnapshot = GhostModeRead();
@@ -707,46 +742,56 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
                                                viewWidth:vw viewHeight:vh
                                            matrixVpWidth:vpW matrixVpHeight:vpH];
 
-        ApplyPath(self.boneLayer,         buffers.bonePath,         buffers.boneDirty);
+        CGMutablePathRef topHpBgPath = NULL;
+        CGMutablePathRef topHpFillPath = NULL;
+        BuildTopHorizontalHealthPaths(gTopHealthBars, &topHpBgPath, &topHpFillPath);
+
+        self.snaplineLayer.path = nil;
+        self.hpBackgroundLayer.path = topHpBgPath;
+        self.hpFillLayer.path = topHpFillPath;
+        self.hpCriticalLayer.path = nil;
+        self.boxKnockLayer.path = nil;
+        self.axisZLayer.path = nil;
+        self.boxBotLayer.path = nil;
+        self.boxPlayerLayer.path = nil;
+        self.axisYLayer.path = nil;
+        self.axisXLayer.path = nil;
+        self.boxLayer.path = nil;
+        self.hpWarningLayer.path = nil;
+        self.aimAssistLayer.path = nil;
+
         ApplyPath(self.snaplineLayer,     buffers.snaplinePath,     buffers.snaplineDirty);
-        ApplyPath(self.hpBackgroundLayer, buffers.hpBackgroundPath, buffers.hpBackgroundDirty);
-        ApplyPath(self.hpFillLayer,       buffers.hpFillPath,       buffers.hpFillDirty);
 
         ApplyPath(self.boxKnockLayer,     buffers.boxKnockPath,     buffers.boxKnockDirty);
-        ApplyPath(self.axisZLayer,    buffers.axisZPath,    buffers.axisZDirty);
+        ApplyPath(self.axisZLayer,        buffers.axisZPath,        buffers.axisZDirty);
         ApplyPath(self.boxBotLayer,       buffers.boxBotPath,       buffers.boxBotDirty);
         ApplyPath(self.boxPlayerLayer,    buffers.boxPlayerPath,    buffers.boxPlayerDirty);
-        ApplyPath(self.axisYLayer,      buffers.axisYPath,      buffers.axisYDirty);
-        ApplyPath(self.axisXLayer,   buffers.axisXPath,   buffers.axisXDirty);
+        ApplyPath(self.axisYLayer,        buffers.axisYPath,        buffers.axisYDirty);
+        ApplyPath(self.axisXLayer,        buffers.axisXPath,        buffers.axisXDirty);
 
-        ApplyPath(self.hpWarningLayer, buffers.hpWarningPath, buffers.hpWarningDirty);
-        ApplyPath(self.hpCriticalLayer, buffers.hpCriticalPath, buffers.hpCriticalDirty);
-        ApplyPath(self.hpHighlightLayer, buffers.hpHighlightPath, buffers.hpHighlightDirty);
+        ApplyPath(self.hpWarningLayer,  buffers.aimAssistPath,    buffers.aimAssistDirty);
         ESPGeometryBuffersRelease(&buffers);
-        [self syncContrastStrokes];
+        ESPReleasePath(topHpBgPath);
+        ESPReleasePath(topHpFillPath);
+        CleanupStaleSmoothedBoxes(gFrameCounter);
 
-        for (NSUInteger i = self.activeTextLayerCount; i < self.textLayerPool.count; ++i) {
-            CATextLayer *tl = self.textLayerPool[i];
-            if (!tl.hidden) tl.hidden = YES;
-        }
+        for (NSUInteger i = self.activeTextLayerCount; i < self.textLayerPool.count; ++i)
+            self.textLayerPool[i].hidden = YES;
 
-        if (stats.inMatch) {
-            // OK
-        } else {
+        if (!stats.inMatch) {
             [self clearAllContent];
         }
 
-        self.enemyCountLabel.frame=CGRectMake(vw*.5-30,self.safeAreaInsets.top+12,60,32);
-        self.enemyCountLabel.hidden=!stats.inMatch || !isCount;
-        self.enemyCountLabel.text=[NSString stringWithFormat:@"%d",stats.playerCount+stats.botCount];
-        // FOV is a screen-space setting and does not depend on successful game reads.
+        const int totalEnemies = stats.playerCount + stats.botCount;
+        self.enemyCountLabel.frame = CGRectMake(vw * 0.5f - 54.0f, self.safeAreaInsets.top + 22.0f, 108.0f, 18.0f);
+        self.enemyCountLabel.hidden = !stats.inMatch || !isCount;
+        self.enemyCountLabel.text = totalEnemies > 0 ? [NSString stringWithFormat:@"%d", totalEnemies] : @"@lemonade";
+
         [self updateFovCircle];
         [CATransaction commit];
-        // CADisplayLink owns pacing. A second random timer used to skip valid
-        // display ticks and leave ESP geometry behind the moving camera.
         const CFTimeInterval finished = CACurrentMediaTime();
 #ifndef MIZZE_INJECTED
-        HUDRecordFrame((finished - now) * 1000, stats.playerCount + stats.botCount,
+        HUDRecordFrame((finished - now) * 1000, totalEnemies,
                        AimStateDescription(stats.aimState));
 #endif
     }
@@ -754,7 +799,6 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
 
 - (void)drawGhostAnchor:(Vector3)anchor matrix:(float *)matrix width:(CGFloat)vw height:(CGFloat)vh
                vpWidth:(CGFloat)vpW vpHeight:(CGFloat)vpH {
-    // A small world-space cube marks the saved point, independently of ESP flags.
     Vector3 corners[8], projected[8];
     for (int i = 0; i < 8; ++i) {
         corners[i] = {anchor.x + ((i & 1) ? 0.18f : -0.18f),
@@ -773,8 +817,11 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
     self.ghostLayer.path = path;
     CGPathRelease(path);
 }
+
 - (void)clearAllContent {
-    self.enemyCountLabel.hidden=YES;
+    gSmoothedBoxes.clear();
+    gTopHealthBars.clear();
+    self.enemyCountLabel.hidden = YES;
     self.ghostLayer.path = nil;
     AutoFireClear();
     SilentAimSetEnabled(false);
@@ -784,12 +831,12 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
     gAimLockedHead      = {};
     gAimSmoothedValid   = false;
     self.boxKnockLayer.path = self.axisZLayer.path = self.fovLayer.path = nil;
-    self.hpWarningLayer.path = self.hpCriticalLayer.path = self.hpHighlightLayer.path = nil;
-    self.boxLayer.path = self.boneLayer.path = self.snaplineLayer.path = self.axisYLayer.path = self.axisXLayer.path = self.boxBotLayer.path = self.boxPlayerLayer.path = nil;
-    self.hpBackgroundLayer.path = self.hpFillLayer.path                 = nil;
+    self.hpWarningLayer.path = self.hpCriticalLayer.path = nil;
+    self.boxLayer.path = self.snaplineLayer.path = self.axisYLayer.path = self.axisXLayer.path = self.boxBotLayer.path = self.boxPlayerLayer.path = nil;
+    self.hpBackgroundLayer.path = nil;
+    self.hpFillLayer.path = nil;
     self.aimAssistLayer.path = self.alertLayer.path = nil;
     [self resetTextLayers];
-    [self syncContrastStrokes];
 }
 
 - (void)dealloc {
@@ -802,14 +849,10 @@ static void ESPTextCallback(void *ctx, NSString *str, CGRect frame,
     _displayLink = nil;
 }
 
-
 static inline bool IsZeroVec(const Vector3 &v) {
     return v.x == 0.0f && v.y == 0.0f && v.z == 0.0f;
 }
 
-// ============================================================
-// ✅ HELPER: Kiểm tra Bot / Knocked
-// ============================================================
 bool get_IsBot(uint64_t player) {
     if (!isVaildPtr(player)) return false;
     return ReadAddr<uint8_t>(player + (uint64_t)kIsClientBot) != 0;
@@ -829,40 +872,36 @@ bool get_IsKnockedDown(uint64_t player) {
 
 bool get_IsScoping(uint64_t p) { return isVaildPtr(p) && AimSelection::ScopeState(GetDataUInt16(p, 12)); }
 
-
 #ifdef MIZZE_KERNEL_BACKEND
 extern void HUDUpdateKernelStatus(NSString *message);
 static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
     NSString *reason = @"Đang kiểm tra mục tiêu";
     if (gAimType == AimModePolicy::Type::Silent) {
         SilentAimFailure failure = SilentAimLastFailure();
-        if(!isSilentAim || stats.aimState==1)
-            reason=@"Silent đang tắt trong tiến trình menu. Chọn Silent ở app chính rồi nhấn Bắt đầu, hoặc bật công tắc Silent trong menu nổi.";
-        else if (stats.aimState == 8) {
-            const auto diag=SilentAimReadDiagnostics();
-            static NSString *stages[] = {@"chờ callback",@"snapshot đang cập nhật",@"chưa có mục tiêu hợp lệ",@"handler súng khác",@"deadline/đồng hồ",@"trận/người chơi đã đổi",@"súng/chủ sở hữu/knock",@"chưa có cờ đang bắn",@"shot-info/class",@"callback đang bận",@"tỷ lệ đầu",@"tọa độ/hướng không hợp lệ"};
-            NSString *stage=diag.stage==100?@"đã đổi hướng":(diag.stage<12?stages[diag.stage]:@"chưa rõ");
-            reason = [NSString stringWithFormat:@"Silent: callback=%llu, đổi hướng=%llu, bước=%u (%@).",
-                (unsigned long long)diag.dispatches,(unsigned long long)diag.redirects,diag.stage,stage];
-        }
-        else if (stats.aimState == 7) reason = @"Silent đã cài callback, đang chờ mục tiêu trong FOV.";
+        NSString *spread = SilentAimModifierInstalled()
+            ? [NSString stringWithFormat:@" Khoá spread: BẬT (%llu viên đã giữ hướng).",
+                static_cast<unsigned long long>(SilentAimModifierFixes())]
+            : @" Khoá spread: TẮT (slot 11 chưa khớp).";
+        if (stats.aimState == 8)
+            reason = [NSString stringWithFormat:@"Silent đã cài callback, đã đổi hướng đạn %llu lần.%@",
+                static_cast<unsigned long long>(SilentAimRedirectCount()), spread];
+        else if (stats.aimState == 7)
+            reason = [NSString stringWithFormat:@"Silent đã cài callback, đang chờ mục tiêu trong FOV.%@", spread];
         else if (failure.operation && failure.operation[0])
-            reason = [NSString stringWithFormat:@"Silent: %@ — lỗi %d (%s).",
-                [NSString stringWithUTF8String:failure.operation] ?: @"không rõ",
+            reason = [NSString stringWithFormat:@"Silent: %s — lỗi %d (%s).", failure.operation,
                 failure.code, mach_error_string(failure.code)];
-        else if(stats.aimState==9) reason=@"Silent chưa khớp dữ liệu/chữ ký mã hoặc slot xử lý của game.";
-        else reason=@"Silent đang chờ khởi tạo. Chưa có kết quả kiểm tra chữ ký.";
+        else reason = @"Silent chưa khớp chữ ký mã hoặc slot xử lý của game.";
     }
     else if (gAimActivation == AimModePolicy::Activation::Off) reason = @"AIM đang tắt";
     else if (stats.aimState == 1) reason = @"Chưa đủ điều kiện kích hoạt";
     else if (!selected) reason = @"Chưa chọn được mục tiêu trong FOV";
     else if (!KernelAimWriteReady()) reason = @"Chưa xác minh bảng trang để ghi aim";
-    else if (stats.aimState == 4) reason = @"Đã ghi góc aim và đọc lại thành công";
+    else if (stats.aimState == 4) reason = @"Đã ghi cả hai góc aim";
     else if (stats.aimState == 6) reason = @"Ghi được góc chính, góc phụ thất bại";
     else if (stats.aimState == 3) reason = @"Lệnh ghi góc aim chưa thành công";
     else if (stats.aimState == 5) reason = @"Mục tiêu không vượt qua kiểm tra HP/hiển thị";
-    NSString *message = [NSString stringWithFormat:@"%@\nSilent=%d, Loại=%d, kích hoạt=%d, bắn=%d, ngắm=%d, mục tiêu=%d, quyền ghi=%d, mã=%d.",
-        reason, isSilentAim, static_cast<int>(gAimType), static_cast<int>(gAimActivation), stats.firing, stats.scoping,
+    NSString *message = [NSString stringWithFormat:@"%@\nLoại=%d, kích hoạt=%d, bắn=%d, ngắm=%d, mục tiêu=%d, quyền ghi=%d, mã=%d.",
+        reason, static_cast<int>(gAimType), static_cast<int>(gAimActivation), stats.firing, stats.scoping,
         selected, KernelAimWriteReady(), stats.aimState];
     HUDRecordAimStatus(message, stats.aimState >= 2);
 }
@@ -883,7 +922,6 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
         cachedMatchGame = cachedMatch = cachedCamera = 0;
         return stats;
     }
-    // Refresh the match identity each frame so a new match cannot reuse a stale lock.
     const uint64_t matchGame = getMatchGame(Moudule_Base);
     if (!isVaildPtr(matchGame)) {
 #ifdef MIZZE_KERNEL_BACKEND
@@ -894,7 +932,6 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
     }
     const uint64_t match = getMatch(matchGame);
     const bool sameMatch = match == cachedMatch;
-    if (!sameMatch) ClearNickCache();
     cachedMatchGame = matchGame;
     cachedMatch = match;
     cachedCamera = CameraMain(matchGame);
@@ -926,9 +963,8 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
     if (capacity <= 0 || capacity > 256 || count < 0 || count > capacity) return stats;
     std::array<uint8_t, 256 * kDictEntryStrideBytePlayer> snapshot{};
     if (count && !_read((long)(entries + kIl2CppArrayItems), snapshot.data(),
-                       capacity * kDictEntryStrideBytePlayer)) return stats;
-    // Luôn đọc matrix mới nhất từ camera mỗi frame để ESP theo đúng góc màn hình
-    // Không cache matrix — nếu camera xoay, ESP phải cập nhật ngay
+                       count * kDictEntryStrideBytePlayer)) return stats;
+
     cachedCamera = CameraMain(matchGame);
     float *matrix = GetViewMatrix(cachedCamera);
     if (!matrix) return stats;
@@ -963,11 +999,17 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
     silentSelection.previous = previousTarget;
     Vector3 targetHead;
     Vector3 targetBody;
-    int silentTargetHP = 0;
+
+    const CGPoint topOrigin = CGPointMake(vw * 0.5f, self.safeAreaInsets.top + 42.0f);
+    CGMutablePathRef knockLinePath = (isLine && buffers->aimAssistPath == NULL) ? CGPathCreateMutable() : NULL;
+    if (knockLinePath) {
+        buffers->aimAssistPath = knockLinePath;
+        buffers->aimAssistDirty = YES;
+    }
 
     const float radius = isSilentAim ? SilentAimSelection::Radius(vw, vh, activeSilentFov) :
         AimSelection::Radius(vw, vh, fovPercent);
-    for (int i = 0; count && i < capacity; ++i) {
+    for (int i = 0; i < count; ++i) {
         const uint8_t *entry = snapshot.data() + kDictEntryStrideBytePlayer * i;
         int hash = -1;
         uint64_t pawn = 0;
@@ -985,77 +1027,110 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
         const bool knocked = get_IsKnockedDown(pawn);
         const bool visible = getIsVisible(pawn);
 
-        if ((triggerActive || isSilentAim) && visible && !knocked) {
+        if ((isSilentAim || (triggerActive && visible)) && !knocked) {
             Vector3 head = getPositionExt(getHead(pawn));
-            if (AimPoint::Valid(head)) {
-                if (isAimNeck) {
-                    const Vector3 lSh = getPositionExt(getLeftShoulder(pawn));
-                    const Vector3 rSh = getPositionExt(getRightShoulder(pawn));
-                    head = AimPoint::Neck(head, lSh, rSh, hip);
-                } else if (!isSilentAim) {
-                    head = AimPoint::Head(head, hip);
-                }
-            }
+            if (isAimNeck && !isSilentAim) head = AimPoint::Neck(head, hip);
             if (!IsZeroVec(head) && std::isfinite(head.x) &&
                 std::isfinite(head.y) && std::isfinite(head.z)) {
                 const Vector3 screen = WorldToScreenLayer(head, matrix, vpW, vpH, vw, vh);
-                silentSelection.consider(pawn, screen.x, screen.y, screen.z, vw, vh,
-                    radius, distance, activeSilentDistance, true);
-                if (silentSelection.target == pawn) {
-                    silentTargetHP = hp;
-                    targetHead = head;
-                    const auto chest = SilentAimPolicy::Chest({head.x,head.y,head.z},{hip.x,hip.y,hip.z});
-                    targetBody = isAimNeck ? head : Vector3{chest.x,chest.y,chest.z};
+                if (isSilentAim) {
+                    silentSelection.consider(pawn, screen.x, screen.y, screen.z, vw, vh,
+                        radius, distance, activeSilentDistance, true);
+                    if (silentSelection.target == pawn) {
+                        targetHead = head;
+                        const auto chest = SilentAimPolicy::Chest({head.x,head.y,head.z},{hip.x,hip.y,hip.z});
+                        targetBody = {chest.x,chest.y,chest.z};
+                    }
+                } else {
+                    selection.consider(pawn, screen.x, screen.y, screen.z, vw, vh, radius, true);
+                    if (selection.target == pawn) targetHead = head;
                 }
             }
         }
 
-        if (isLine && distance <= gESPMaxDistance)
-            RenderESPSnapline(buffers, getPositionExt(getHead(pawn)), matrix, vw, vh);
-        if ((visible || knocked) && distance <= gESPMaxDistance) {
+        if (distance <= gESPMaxDistance) {
             const bool bot = get_IsBot(pawn);
             if (bot) ++stats.botCount;
             else ++stats.playerCount;
+
             _0x35572DA(buffers, ESPTextCallback, (__bridge void *)self,
                        pawn, hp, distance, hip, knocked, bot, matrix, vw, vh, vpW, vpH);
+
+            const Vector3 headPos = getPositionExt(getHead(pawn));
+            const int maxHp = knocked ? 100 : (hp > 200 ? 500 : 200);
+            const float ratio = Clamp01f((float)hp / (float)maxHp);
+
+            CGRect boxRect = CGRectZero;
+            const bool hasBoxRect = ComputeStabilizedBoxRect(pawn, gFrameCounter, headPos, hip, matrix, vw, vh, vpW, vpH, &boxRect);
+
+            // Chiếu trực tiếp đỉnh đầu của frame hiện tại để thanh máu bám khớp khi xoay màn hình, không trễ theo alpha
+            if (isHealth && !IsZeroVec(headPos) && std::isfinite(headPos.x) && std::isfinite(headPos.y) && std::isfinite(headPos.z)) {
+                const Vector3 scTop = WorldToScreenLayer({headPos.x, headPos.y + 0.16f, headPos.z}, matrix, vpW, vpH, vw, vh);
+                if (scTop.z > 0.001f && std::isfinite(scTop.x) && std::isfinite(scTop.y)) {
+                    const CGFloat refW = hasBoxRect
+                        ? boxRect.size.width
+                        : std::max<CGFloat>((CGFloat)24.0, (CGFloat)1800.0 / std::max<CGFloat>((CGFloat)4.0, distance));
+                    gTopHealthBars.push_back({
+                        static_cast<CGFloat>(scTop.x),
+                        static_cast<CGFloat>(scTop.y),
+                        refW,
+                        ratio
+                    });
+                }
+            }
+
+            if (hasBoxRect) {
+                if (isLine) {
+                    const Vector3 scHead = WorldToScreenLayer(headPos, matrix, vpW, vpH, vw, vh);
+                    if (scHead.z > 0.001f && std::isfinite(scHead.x) && std::isfinite(scHead.y)) {
+                        if (knocked && knockLinePath) {
+                            ESPAddSnapline(knockLinePath, topOrigin, CGPointMake(scHead.x, scHead.y));
+                            buffers->aimAssistDirty = YES;
+                        } else if (buffers->snaplinePath) {
+                            ESPAddSnapline(buffers->snaplinePath, topOrigin, CGPointMake(scHead.x, scHead.y));
+                            buffers->snaplineDirty = YES;
+                        }
+                    }
+                }
+            }
         }
     }
 
-    self.aimAssistLayer.path = nil;
-    if(gTargetLine && silentSelection.target) {
+    if(gTargetLine && (isSilentAim ? silentSelection.target : selection.target)) {
         const Vector3 point=WorldToScreenLayer(targetHead,matrix,vpW,vpH,vw,vh);
         if(std::isfinite(point.x)&&std::isfinite(point.y)&&point.z>0&&point.x>=0&&point.x<=vw&&point.y>=0&&point.y<=vh) {
-            CGMutablePathRef line=CGPathCreateMutable();
-            CGPathMoveToPoint(line, NULL, vw*0.5, vh*0.5);
-            CGPathAddLineToPoint(line, NULL, point.x, point.y);
-            self.aimAssistLayer.path=line;
-            CGPathRelease(line);
+            UIBezierPath *line=[UIBezierPath bezierPath];
+            [line moveToPoint:CGPointMake(vw*0.5,vh*0.5)];
+            [line addLineToPoint:CGPointMake(point.x,point.y)];
+            self.aimAssistLayer.path=line.CGPath;
         }
     }
     if (isSilentAim || triggerActive) {
-        KernelStopAimWorker();
         SilentAimSetEnabled(true);
-        const unsigned usePercent = isSilentAim ?
-            (silentTargetHP>0&&silentYellowHP&&silentTargetHP<=(int)silentYellowHP?0u:
-             silentTargetHP>0&&silentRedHP&&silentTargetHP<=(int)silentRedHP?100u:silentHeadPercent) : 100u;
+        const uint64_t activeTarget = isSilentAim ? silentSelection.target : selection.target;
+        const Vector3 activeBody = isSilentAim ? targetBody : targetHead;
+        const uint32_t usePercent = isSilentAim ? silentHeadPercent : 100u;
         stats.aimState = SilentAimUpdate(Moudule_Base, match, local,
-            get_IsKnockedDown(local) ? 0 : silentSelection.target, targetHead, targetBody, usePercent);
-        if (gAutoFire)
+            get_IsKnockedDown(local) ? 0 : activeTarget, targetHead, activeBody,
+            usePercent, stats.scoping);
+        if (gAutoFire && isSilentAim)
             stats.autoFireState = AutoFireUpdate(Moudule_Base, match, local,
                 stats.aimState == 8 ? silentSelection.target : 0,
-                myLoc, targetHead, targetBody, usePercent, gAutoSwap);
+                myLoc, targetHead, targetBody, silentHeadPercent, gAutoSwap);
         else AutoFireClear();
         silentFrame.published = true;
-        gAimLockTarget = silentSelection.target;
+        gAimLockTarget = activeTarget;
+        gAimLockedHead = activeTarget ? targetHead : Vector3{};
         gAimSmoothedValid = false;
 #ifdef MIZZE_KERNEL_BACKEND
-        RecordKernelAimFrame(stats, silentSelection.target != 0);
+        RecordKernelAimFrame(stats, activeTarget != 0);
 #endif
         return stats;
     }
 
-    KernelStopAimWorker();
+    SilentAimSetEnabled(false);
     gAimSmoothedValid = false;
+
 #ifdef MIZZE_KERNEL_BACKEND
     RecordKernelAimFrame(stats, false);
 #endif
@@ -1086,3 +1161,4 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
 }
 
 @end
+

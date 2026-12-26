@@ -1,0 +1,23 @@
+MIZZE KERNEL iOS / TIPA — SOURCE KHÔNG GẮN KEY
+
+Nguồn: nhánh Kernel FFVN ngay trước lần thêm Firebase/key.
+Commit: 98c3ed402ec7116fff29164ac83693f1380255de
+Game profile: Free Fire VN 1.134.1, build 2019121262.
+
+Đây là source no-key nguyên bản của nhánh Kernel, KHÔNG phải bản Black/MK205 đã được sửa để bỏ gate. Vì vậy giao diện launcher và các thay đổi bảo vệ sau commit này không nằm trong gói.
+- Không có màn nhập key, Firebase, server key hay phiên license.
+- Mở app, nhấn Start để chạy HUD; Stop để dừng.
+- Giữ code kernel/game và các kiểm tra profile nguyên bản của commit này.
+- AutoFire, Ghost, PlayerModes vẫn tắt theo profile VN gốc; chưa kiểm chứng phần cứng Silent trên điện thoại trong lần xuất này.
+
+BUILD (máy có Theos và iPhoneOS SDK phù hợp):
+1. Giải nén ZIP, vào thư mục Mizze-Kernel-iOS-NoKey.
+2. Thiết lập THEOS đúng chỗ cài Theos. Makefile hiện chọn iPhoneOS SDK 16.5, arm64, iOS tối thiểu 15.0.
+3. Chạy: make clean stage
+4. Chạy: python3 package_tipa.py
+5. Kết quả TIPA được ghi vào packages theo script.
+
+Thiết bị cần TrollStore/jailbreak tương thích và libjailbreak provider hoạt động. Việc chỉ cài TIPA không tạo ra kernel backend trên mọi máy.
+
+Gói gồm toàn bộ 190 tệp nguồn/tài nguyên được theo dõi trong thư mục dự án ở commit trên, cộng hướng dẫn và manifest xuất này. Không kèm Git history, SDK, game dump, TIPA cũ, private signing key hay thông tin đăng nhập.
+Đã kiểm tra ZIP CRC, checksum mọi file với commit nguồn và quét thông tin riêng tư/xác thực. Không build lại iOS và không chạy trên iPhone trong lần xuất source này.

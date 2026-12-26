@@ -40,11 +40,6 @@ static inline void MizzePrepareMenuPrefs(void) {
 // Compact edition exposes ESP and three aim modes only. Retired saved toggles
 // are disabled so a hidden setting cannot keep applying an old feature.
 static inline void MizzePrepareCompactPrefs(void) {
-    // Respect the explicitly selected mode. Never silently enable camera aim
-    // during migration from the earlier Silent-only edition.
-    if (!AppSettingsObjectForKey(@"AimType")) ESPPrefsSetFloat(@"AimType",2);
-    if (!AppSettingsObjectForKey(@"AimActivation")) ESPPrefsSetFloat(@"AimActivation",0);
-    for(NSString *key in @[@"AimbotFire",@"AimbotScope",@"AimHipAlways",@"AimNeck"]) if(ESPPrefsBool(key,NO)) ESPPrefsSetBool(key,NO);
     if (!ESPPrefsBool(@"CompactGlassWhiteV2",NO)) {
         MizzeApplyReferenceColors();
         ESPPrefsSetBool(@"ESPEnabled",YES);

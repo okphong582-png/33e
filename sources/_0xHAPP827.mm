@@ -1,9 +1,3 @@
-#import "MizzeMenuPrefs.h"
-#include "MizzeHUDModeHandoff.h"
-#import "MizzeIntegrity.h"
-#import "MizzeLicense.h"
-#include "MizzeSessionFD.h"
-#include "../esp/Core/MizzeGameProfile.h"
 // ============================================================
 // _0xHAPP827.mm
 // main() entry point
@@ -28,9 +22,10 @@
 #import "BackboardServices.h"
 #import "AXEventRepresentation.h"
 #import "UIApplication+Private.h"
+#import "FishHookChecker.h"
+#import "AntiHook.h"
+#import "ProxyChecker.h"
 #import "mahoa.h"
-#import "MizzeArmor.h"
-#import "MizzeAntiDebug.h"
 #import <dlfcn.h>
 
 // ============================================================
@@ -111,9 +106,8 @@ void _HUDEventCallback(void *target, void *refcon, IOHIDServiceRef service, IOHI
             void (^handleTouch)(void) = ^(void) {
                 @autoreleasepool {
                 // The HUD window is created after online verification completes.
-                // Native _UIRootWindow is attached to an unassociated scene and
-                // need not appear in UIApplication.windows. The delegate owns
-                // the actual window and checks readiness/license itself.
+                UIWindow *keyWindow = [[app windows] firstObject];
+                if (!keyWindow) return;
 
                 UITouchPhase phase;
                 if ([rep isTouchDown])
@@ -164,40 +158,7 @@ int main(int argc, char *argv[])
             // ================================================
             // CHẠY HUD PROCESS
             // ================================================
-            const int sessionFD=(argc==3||argc==4||argc==5)?MizzeSessionDescriptor(argv[2]):-1;
-            MizzeHUDModeHandoff::Mode aimMode = MizzeHUDModeHandoff::Mode::Off;
-            if(argc==5&&!MizzeHUDModeHandoff::ParseMode(argv[4],aimMode))return 77;
-            if(argc>=4){
-                if(!strcmp(argv[3],"th-1.132.1"))MizzeGameProfile::Select(true);
-                else if(!strcmp(argv[3],"vn-1.134.1"))MizzeGameProfile::Select(false);
-                else return 77;
-            }
-            if(sessionFD<3)return 77;
-            if(getuid()!=0||getgid()!=0){RequestExitHUDWithMessage(@"Runtime jailbreak chưa cấp quyền root cho menu.");return 77;}
             HUDMarkStarting();
-            MizzeAntiDebug::EngageDenyAttachOnce();
-            if(!MizzeLicenseImportSession(sessionFD)){RequestExitHUDWithMessage(@"Không nhận được phiên mở menu. Vui lòng xác minh lại key.");return 77;}
-            HUDMarkStage(@"Đang kiểm tra ứng dụng mở nút nổi…");
-            // Consume the bounded pipe handoff before the full integrity scan.
-            // Imported data grants no access; preflight and online renewal follow.
-            if(!MizzeIntegrityPreflight(YES)){RequestExitHUDWithMessage(MizzeIntegrityMessage());return 77;}
-
-            if(argc==5){
-                MizzeHUDModeHandoff::ApplyMode(aimMode,
-                    []{MizzePrepareMenuPrefs();MizzePrepareCompactPrefs();},
-                    [](MizzeHUDModeHandoff::Mode mode){
-                        if(mode==MizzeHUDModeHandoff::Mode::Head){
-                            ESPPrefsSetFloat(@"AimType",0);ESPPrefsSetFloat(@"AimActivation",1);ESPPrefsSetBool(@"SilentAim",NO);
-                        }else if(mode==MizzeHUDModeHandoff::Mode::Neck){
-                            ESPPrefsSetFloat(@"AimType",1);ESPPrefsSetFloat(@"AimActivation",1);ESPPrefsSetBool(@"SilentAim",NO);
-                        }else if(mode==MizzeHUDModeHandoff::Mode::Silent){
-                            ESPPrefsSetFloat(@"AimType",2);ESPPrefsSetFloat(@"AimActivation",0);ESPPrefsSetBool(@"SilentAim",YES);
-                        }else{
-                            ESPPrefsSetFloat(@"AimType",2);ESPPrefsSetFloat(@"AimActivation",0);ESPPrefsSetBool(@"SilentAim",NO);
-                        }
-                        ESPPrefsSync();
-                    });
-            }
 
             [UIScreen initialize];
             CFRunLoopGetCurrent();

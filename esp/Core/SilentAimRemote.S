@@ -9,14 +9,13 @@
 #endif
 .p2align 14
 .globl _SilentAimRemoteStart
-#ifdef __APPLE__
-.private_extern _SilentAimRemoteStart
-#endif
 .globl _SilentAimRemoteEnd
-#ifdef __APPLE__
-.private_extern _SilentAimRemoteEnd
-#endif
 _SilentAimRemoteStart:
+    b .LsilentMain
+    .p2align 4
+    b .LsilentModifier
+    .p2align 4
+.LsilentMain:
     stp x29, x30, [sp, #-192]!
     mov x29, sp
     stp x19, x20, [sp, #16]
@@ -25,24 +24,15 @@ _SilentAimRemoteStart:
     stp x25, x26, [sp, #64]
     stp x27, x28, [sp, #80]
     adr x19, .Lstate
-    ldr x8, [x19, #SILENT_REMOTE_DISPATCHES]
-    add x8, x8, #1
-    str x8, [x19, #SILENT_REMOTE_DISPATCHES]
     mov x20, x0
     mov x21, x1
     mov x27, #0                 // direction was changed
     mov x28, #0                 // owns the nonblocking dispatch lock
-    mov w8, #1
-    str w8, [x19, #SILENT_REMOTE_STAGE]
     add x8, x19, #SILENT_REMOTE_SEQUENCE
     ldar w25, [x8]
     tbnz w25, #0, .Lnative
-    mov w8, #2
-    str w8, [x19, #SILENT_REMOTE_STAGE]
     ldr w8, [x19, #SILENT_REMOTE_ENABLED]
     cbz w8, .Lnative
-    mov w8, #3
-    str w8, [x19, #SILENT_REMOTE_STAGE]
     ldr x8, [x19, #SILENT_REMOTE_HANDLER]
     cmp x8, x20
     b.ne .Lnative
@@ -53,8 +43,6 @@ _SilentAimRemoteStart:
     ldr w10, [x19, #(SILENT_REMOTE_HEAD + 8)]
     stp w8, w9, [sp, #128]
     str w10, [sp, #136]
-    mov w8, #4
-    str w8, [x19, #SILENT_REMOTE_STAGE]
     ldr x8, [x19, #SILENT_REMOTE_CLOCK]
     cbz x8, .Lnative
     blr x8
@@ -64,15 +52,11 @@ _SilentAimRemoteStart:
     ldar w8, [x8]
     cmp w8, w25
     b.ne .Lnative
-    mov w8, #5
-    str w8, [x19, #SILENT_REMOTE_STAGE]
     ldr x8, [x19, #SILENT_REMOTE_MATCH]
     cbz x8, .Lnative
     ldr x8, [x8, #0xD8]
     cmp x8, x24
     b.ne .Lnative
-    mov w8, #6
-    str w8, [x19, #SILENT_REMOTE_STAGE]
     ldr x23, [x20, #0x10]       // handler's weapon
     cbz x23, .Lnative
     ldr x8, [x23, #0x60]
@@ -84,26 +68,10 @@ _SilentAimRemoteStart:
     add x8, x24, #0x1000
     ldrb w8, [x8, #(MIZZE_PLAYER_1258 - 0x1000)]      // local knock
     cbnz w8, .Lnative
-    // Native shot events may run without the manual trigger's PRI21. Only
-    // a scoped AutoFire call for this exact local weapon can bypass that gate.
-    add x8, x19, #SILENT_REMOTE_AUTO_WEAPON
-    ldar x8, [x8]
-    cmp x8, x23
-    b.eq .LshotInfo
-    mov w8, #7
-    str w8, [x19, #SILENT_REMOTE_STAGE]
-    ldr x8, [x24, #0x70]       // firing PRI 21 == UInt16(2)
-    cbz x8, .Lnative
-    ldr x8, [x8, #0x10]
-    cbz x8, .Lnative
-    ldr x8, [x8, #0xC8]
-    cbz x8, .Lnative
-    ldrh w8, [x8, #0x18]
-    cmp w8, #2
-    b.ne .Lnative
+    // Slot 18 (AILMANIELEA) is only dispatched during an active shot; avoid
+    // dropping sustained bursts or scoped shots on transient PRI 21 states.
+    b .LshotInfo
 .LshotInfo:
-    mov w8, #8
-    str w8, [x19, #SILENT_REMOTE_STAGE]
     ldr x22, [x20, #0x28]
     cbz x22, .Lnative
     ldr x8, [x22]
@@ -114,25 +82,23 @@ _SilentAimRemoteStart:
     b.ne .Lnative
     b .LinfoVerified
 .LfirstShotClass:
-    // CGKJLKPMGDJ metadata can become available during this first shot.
+    // JNHPMNJDKEN metadata can become available during this first shot.
     // Check the live class name rather than writing into an unknown layout.
     ldr x9, [x8, #0x10]
     cbz x9, .Lnative
     ldr x10, [x9]
-    mov x11, #0x4743
-    movk x11, #0x4a4b, lsl #16
-    movk x11, #0x4b4c, lsl #32
-    movk x11, #0x4d50, lsl #48
+    mov x11, #0x4e4a
+    movk x11, #0x5048, lsl #16
+    movk x11, #0x4e4d, lsl #32
+    movk x11, #0x444a, lsl #48
     cmp x10, x11
     b.ne .Lnative
     ldr w10, [x9, #8]
-    mov w11, #0x4447
-    movk w11, #0x004a, lsl #16
+    mov w11, #0x454b
+    movk w11, #0x004e, lsl #16
     cmp w10, w11
     b.ne .Lnative
 .LinfoVerified:
-    mov w8, #9
-    str w8, [x19, #SILENT_REMOTE_STAGE]
     add x8, x19, #SILENT_REMOTE_BUSY
     ldaxr w9, [x8]
     cbnz w9, .Lreserved
@@ -142,8 +108,6 @@ _SilentAimRemoteStart:
     mov x28, #1
     // Select at shot dispatch, not on each overlay frame. Preserve phase
     // until a valid direction is committed under the publication check.
-    mov w8, #10
-    str w8, [x19, #SILENT_REMOTE_STAGE]
     ldr w26, [x19, #SILENT_REMOTE_PHASE]
     ldr w8, [x19, #SILENT_REMOTE_HEAD_PERCENT]
     cmp w8, #100
@@ -160,8 +124,6 @@ _SilentAimRemoteStart:
     sub w26, w26, #100
 .Lselected:
     // Reject nonfinite head, origin and original direction by exponent bits.
-    mov w8, #11
-    str w8, [x19, #SILENT_REMOTE_STAGE]
     mov w15, #0x7f800000
     ldp w8, w9, [sp, #128]
     ldr w10, [sp, #136]
@@ -215,6 +177,11 @@ _SilentAimRemoteStart:
     fcvt s2, d2
     stp s0, s1, [sp, #112]
     str s2, [sp, #120]
+    // Keep the committed direction where the spread modifier entry can
+    // re-stamp it after the game's own sway/cone pass has run.
+    str s0, [x19, #SILENT_REMOTE_LAST_DIR]
+    str s1, [x19, #(SILENT_REMOTE_LAST_DIR + 4)]
+    str s2, [x19, #(SILENT_REMOTE_LAST_DIR + 8)]
     ldp w8, w9, [x22, #0x40]
     ldr w10, [x22, #0x48]
     and w11, w8, #0x7f800000
@@ -235,13 +202,14 @@ _SilentAimRemoteStart:
     b.ne .Lnative
     stp s0, s1, [x22, #0x40]
     str s2, [x22, #0x48]
-    mov w8, #100
-    str w8, [x19, #SILENT_REMOTE_STAGE]
     mov x27, #1
     str w26, [x19, #SILENT_REMOTE_PHASE]
     ldr x8, [x19, #SILENT_REMOTE_REDIRECTS]
     add x8, x8, #1
     str x8, [x19, #SILENT_REMOTE_REDIRECTS]
+    // Arm the modifier entry for the original call that follows.
+    mov w8, #1
+    str w8, [x19, #SILENT_REMOTE_DIR_STAMP]
     b .Lnative
 .Lreserved:
     clrex
@@ -267,6 +235,7 @@ _SilentAimRemoteStart:
     mov x0, x20
     mov x1, x21
     blr x8
+    str wzr, [x19, #SILENT_REMOTE_DIR_STAMP]
     ldr x8, [x20, #0x28]
     cmp x8, x22
     b.ne .Ldone
@@ -300,6 +269,72 @@ _SilentAimRemoteStart:
 .p2align 3
 .Lminimum:
     .double 0.01
+.p2align 4
+// Spread / sway modifier entry: void (*)(handler, Point *direction,
+// float spread, float range, const void *method). The game runs this after the
+// shot handler, so a direction written by the handler alone is re-randomised
+// inside the cone. Re-stamp the committed direction with the cone disabled.
+.LsilentModifier:
+    stp x29, x30, [sp, #-64]!
+    mov x29, sp
+    stp x19, x20, [sp, #16]
+    stp x21, x22, [sp, #32]
+    stp s0, s1, [sp, #48]
+    adr x19, .Lstate
+    mov x20, x0
+    mov x21, x1
+    mov x22, x4
+    ldr w8, [x19, #SILENT_REMOTE_DIR_STAMP]
+    cbz w8, .LmodTail
+    ldr w8, [x19, #SILENT_REMOTE_ENABLED]
+    cbz w8, .LmodTail
+    ldr x8, [x19, #SILENT_REMOTE_HANDLER]
+    cmp x8, x20
+    b.ne .LmodTail
+    cbz x21, .LmodTail
+    tst x21, #3
+    b.ne .LmodTail
+    ldr x16, [x19, #SILENT_REMOTE_MODIFIER_ORIGINAL]
+    cbz x16, .LmodTail
+    mov x0, x20
+    mov x1, x21
+    mov w8, #0
+    fmov s0, w8
+    ldr s1, [sp, #52]
+    mov x4, x22
+    blr x16
+    ldp w8, w9, [x19, #SILENT_REMOTE_LAST_DIR]
+    ldr w10, [x19, #(SILENT_REMOTE_LAST_DIR + 8)]
+    mov w15, #0x7f800000
+    and w11, w8, #0x7f800000
+    cmp w11, w15
+    b.eq .LmodReturn
+    and w11, w9, #0x7f800000
+    cmp w11, w15
+    b.eq .LmodReturn
+    and w11, w10, #0x7f800000
+    cmp w11, w15
+    b.eq .LmodReturn
+    stp w8, w9, [x21]
+    str w10, [x21, #8]
+    ldr x8, [x19, #SILENT_REMOTE_MODIFIER_FIXES]
+    add x8, x8, #1
+    str x8, [x19, #SILENT_REMOTE_MODIFIER_FIXES]
+.LmodReturn:
+    ldp x19, x20, [sp, #16]
+    ldp x21, x22, [sp, #32]
+    ldp x29, x30, [sp], #64
+    ret
+.LmodTail:
+    ldr x16, [x19, #SILENT_REMOTE_MODIFIER_ORIGINAL]
+    ldp s0, s1, [sp, #48]
+    ldp x19, x20, [sp, #16]
+    ldp x21, x22, [sp, #32]
+    ldp x29, x30, [sp], #64
+    cbz x16, .LmodAbort
+    br x16
+.LmodAbort:
+    ret
     // This dedicated section starts at offset zero. Pad to exactly one page
     // without symbol subtraction, which older Mach-O assemblers cannot resolve.
     // .org also rejects a handler that grows beyond the copied page.

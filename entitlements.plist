@@ -198,7 +198,7 @@
 	<key>keychain-access-groups</key>
 	<array>
 		<string>com.dts.bugchi</string>
-		<string>com.mizze.ffvn.kernel.license</string>
+		<string>systemgroup.com.apple.powerlog</string>
 	</array>
 	<key>platform-application</key>
 	<true/>

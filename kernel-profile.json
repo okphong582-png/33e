@@ -2,9 +2,9 @@
   "referenceTipaSha256": "70953e69eb98c334e8e3429f5004efa564a4f7a4433c03cfd5ea66c6fe84caf2",
   "game": "com.garena.ffvn",
   "gameExecutable": "FreeFireVN",
-  "gameVersion": "1.134.1",
-  "gameBuild": "2019121262",
-  "unityUuid": "e50b0e3a-d931-385b-9e4c-9ffde6d1b923",
+  "gameVersion": "1.135.1",
+  "gameBuild": "2019121493",
+  "unityUuid": "0f7b5739-9aa6-3200-a43a-28e92b19b104",
   "backend": "libjailbreak",
   "initialization": "jbdInitPPLRW",
   "processLookup": [

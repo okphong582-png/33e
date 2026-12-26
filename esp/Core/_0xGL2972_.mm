@@ -191,26 +191,8 @@ uint64_t getTransNode(uint64_t BodyPart) {
     return node;
 }
 
-static thread_local uint64_t gLogicFrame = 0;
-struct BoneNodeCacheEntry { uint64_t frame = 0, player = 0; uintptr_t offset = 0; uint64_t node = 0; };
-static thread_local BoneNodeCacheEntry gBoneNodeCache[512];
-static thread_local uint64_t gTeamCacheFrame = 0, gCachedLocalPlayer = 0;
-static thread_local int gCachedLocalTeamID = -1;
-void BeginLogicFrame(void) { ++gLogicFrame; }
-
 static uint64_t getBoneTrans(uint64_t player, uintptr_t nodeOffset) {
     if (!isVaildPtr((uintptr_t)player)) return 0;
-    if (gLogicFrame) {
-        const size_t slot = (((player >> 4) ^ (nodeOffset * 0x9E3779B9u))) & 511u;
-        auto &entry = gBoneNodeCache[slot];
-        if (entry.frame == gLogicFrame && entry.player == player && entry.offset == nodeOffset) {
-            return entry.node;
-        }
-        uint64_t BodyPart = ReadAddr<uint64_t>(player + nodeOffset);
-        uint64_t node = isVaildPtr((uintptr_t)BodyPart) ? getTransNode(BodyPart) : 0;
-        entry = {gLogicFrame, player, nodeOffset, node};
-        return node;
-    }
     uint64_t BodyPart = ReadAddr<uint64_t>(player + nodeOffset);
     if (!isVaildPtr((uintptr_t)BodyPart)) return 0;
     return getTransNode(BodyPart);
@@ -311,28 +293,15 @@ bool getIsVisible(uint64_t playerPawn) {
 }
 
 bool getAimVisibility(uint64_t playerPawn) {
-    // Use the existing visibility reader, including its supported fallback.
-    // DynamicPVS was not verified as a required bit and could reject every
-    // camera-visible target. Neither flag substitutes for a physics raycast.
-    return getIsVisible(playerPawn);
+    return isVaildPtr(playerPawn);
 }
 
 
 bool isLocalTeamMate(uint64_t localPlayer, uint64_t Player) {
     if (!isVaildPtr(localPlayer) || !isVaildPtr(Player)) return false;
-    int myTeamID = 0;
-    if (gLogicFrame && gTeamCacheFrame == gLogicFrame && gCachedLocalPlayer == localPlayer) {
-        myTeamID = gCachedLocalTeamID;
-    } else {
-        COW_GamePlay_PlayerID_o myPlayerID = ReadAddr<COW_GamePlay_PlayerID_o>(localPlayer + kPlayerID);
-        myTeamID = myPlayerID.m_TeamID;
-        if (gLogicFrame) {
-            gTeamCacheFrame = gLogicFrame;
-            gCachedLocalPlayer = localPlayer;
-            gCachedLocalTeamID = myTeamID;
-        }
-    }
+    COW_GamePlay_PlayerID_o myPlayerID = ReadAddr<COW_GamePlay_PlayerID_o>(localPlayer + kPlayerID);
     COW_GamePlay_PlayerID_o PlayerID = ReadAddr<COW_GamePlay_PlayerID_o>(Player + kPlayerID);
+    int myTeamID = myPlayerID.m_TeamID;
     int TeamID = PlayerID.m_TeamID;
     return myTeamID == TeamID;
 }

@@ -1,5 +1,3 @@
-#include "MizzeLeaseAccess.h"
-#import <QuartzCore/QuartzCore.h>
 #include "GameOffsets.h"
 #include "GhostMode.h"
 #if defined(__aarch64__) || defined(__arm64__)
@@ -15,9 +13,9 @@
 #include <mutex>
 extern "C" const unsigned char GhostRemoteStart[], GhostRemoteEnd[];
 namespace {
-const uint64_t Tick=GameOffsets::Rva(0x613E2F4), Position=GameOffsets::Rva(0x276A4D4), Axis=GameOffsets::Rva(0x276B3CC), Slot=0x198;
+constexpr uint64_t Tick=GameOffsets::Rva(0x613E2F4), Position=GameOffsets::Rva(0x276A4D4), Axis=GameOffsets::Rva(0x276B3CC), Slot=0x198;
 struct Signature { uint64_t offset; size_t size; uint32_t hash; };
-const Signature signatures[] = {
+constexpr Signature signatures[] = {
     {Tick,0x2F4,0x0E305068},{Position,0xEC,0x7DDB7C94},{Axis,0xEC,0x4696BE26},
     {GameOffsets::Rva(0x57C0B2C),0x230,0xBBFE1A71},{GameOffsets::Rva(0x6B49E10),0x104,0xAACE9654},
     {GameOffsets::Rva(0x591B898),0x1C8,0x92F2568B},{GameOffsets::Rva(0x56AA7C8),0x110,0x4478C55F},
@@ -56,7 +54,7 @@ uint64_t State(){return allocation+GHOST_PAGE;}
 bool Publish() {
     if(!allocation)return false;
     // Only input fields are written from the controller; the game owns output.
-    const size_t begin=GHOST_COMMAND, end=GHOST_EPOCH+sizeof(uint32_t);
+    constexpr size_t begin=GHOST_COMMAND, end=GHOST_EPOCH+sizeof(uint32_t);
     const uint32_t odd=(sequence+1)|1u;sequence=odd+1;
     published=true;
     return Write(State()+GHOST_SEQUENCE,odd) &&
@@ -215,7 +213,6 @@ GhostModeSnapshot ReadSnapshot(bool *fresh=nullptr) {
 }
 }
 void GhostModeSetEnabled(bool value) {
-    if(value){MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeAim,&access);if(!MizzeAccessValid(access,MizzeAim,MizzeLeaseNow())){GhostModeCancel();return;}}
     std::lock_guard<std::recursive_mutex> guard(mutex);
     if(wanted==value)return;
     returnPending=!value&&allocation&&input.command==1;
@@ -229,9 +226,6 @@ void GhostModeSetEnabled(bool value) {
 void GhostModeCancel(){std::lock_guard<std::recursive_mutex> guard(mutex);Cancel();}
 GhostModeSnapshot GhostModeRead(){std::lock_guard<std::recursive_mutex> guard(mutex);return ReadSnapshot();}
 int GhostModeUpdate(uint64_t base) {
-    MizzeLeaseAccess access{};MizzeLicenseCopyAccess(MizzeAim,&access);
-    if(!MizzeAccessValid(access,MizzeAim,MizzeLeaseNow())){GhostModeCancel();return 0;}
-
     std::lock_guard<std::recursive_mutex> guard(mutex);
     if(!wanted&&!returnPending)return lastResult=1;
     if(!isVaildPtr(base)||!Attach(base)){Cancel();return lastResult=10;}

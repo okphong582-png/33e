@@ -16,6 +16,6 @@ bool IsVisible(uint64_t player, Reader read, Valid valid) {
         ReadField(klass,0x18,namespc,read,valid) &&
         NameEquals(name,"UmaAvatarSimple",read,valid) &&
         NameEquals(namespc,"UMA.Simple",read,valid) &&
-        ReadField(avatar,0x101,visible,read,valid) && visible==1;
+        ReadField(avatar,0x109,visible,read,valid) && visible==1;
 }
 }
