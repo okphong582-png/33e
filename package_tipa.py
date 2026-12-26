@@ -19,7 +19,7 @@ info = plistlib.loads((app / 'Info.plist').read_bytes())
 assert info['CFBundleIdentifier'] == 'com.mizze.ffvn.kernel'
 assert info['CFBundleExecutable'] == 'MizzeFFVN'
 assert b'Network.framework/Network' in binary
-assert bytes.fromhex('e50b0e3ad931385b9e4c9ffde6d1b923') in binary
+assert bytes.fromhex('0f7b57399aa63200a43a28e92b19b104') in binary
 signer = os.environ.get('MIZZE_INTEGRITY_SIGNING_KEY')
 if signer:
     subprocess.run(['node', str(root/'integrity/manifest.cjs'), str(app), signer, info['CFBundleVersion']], check=True)

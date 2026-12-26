@@ -418,6 +418,8 @@ uintptr_t GetGameModule_Base(char *name) {
             Target found;
             if (initializeBackend()) {
                 pid_t pid = GetGameProcesspid(const_cast<char *>(MizzeGameProfile::Process()));
+                if (pid <= 0) pid = GetGameProcesspid(const_cast<char *>("FreeFire"));
+                if (pid <= 0) pid = GetGameProcesspid(const_cast<char *>("FreeFireVN"));
                 if (pid > 0) {
                     Target previous;
                     { std::lock_guard<std::mutex> lock(stateMutex); previous = target; }

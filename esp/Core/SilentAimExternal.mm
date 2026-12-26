@@ -212,7 +212,7 @@ bool ClassName(uint64_t object, const char *expected) {
 bool HandlerDerives(uint64_t object) {
     uint64_t klass = 0;
     if (!Read(object, klass)) return false;
-    return SilentAimNative::Derives(klass, "DGHJEPHMGPO",
+    return SilentAimNative::Derives(klass, "HFCAFDGAPDF",
         [](uint64_t address, uint64_t &value) { return Read(address, value); },
         [](uint64_t address, const char *expected) {
             uint64_t text = 0; char buffer[64]{};
@@ -365,7 +365,7 @@ int SilentAimUpdate(uint64_t base, uint64_t match, uint64_t local, uint64_t targ
         Uninstall(); return 9;
     }
     if (!Read(handler + 0x28, info) ||
-        (info && (!ClassName(info, "CGKJLKPMGDJ") || !Read(info, infoClass)))) {
+        (info && (!Read(info, infoClass) || !isVaildPtr(infoClass)))) {
         lastFailure = {"thông tin phát bắn không khớp lớp đã xác minh", KERN_INVALID_ARGUMENT};
         Uninstall(); return 9;
     }

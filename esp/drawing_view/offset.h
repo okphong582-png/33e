@@ -7,7 +7,7 @@
 #define kCurrentMatchGame        OFF64(0x8)
 #define kMatch                   OFF64(0x90)
 #define kMatchLocalPlayer        OFF64(0xD8)
-#define kCameraControllerManager OFF64(0xD8)
+#define kCameraControllerManager OFF64(0xE0)
 
 #define kMainCamera              OFF64(0x20)
 #define kCameraInner            OFF64(0x10)
@@ -58,7 +58,7 @@
 #define kPhxNpeononogeo         OFF64(0x20)
 #define kGhgState               OFF64(0x10)
 #define kKnocked                 OFF64(MIZZE_PLAYER_1258)
-#define kMatchPlayerDict        0x148
+#define kMatchPlayerDict        0x128
 #define kDictEntries            0x18
 #define kDictCount              0x20
 #define kIl2CppArrayMaxLength   0x18
