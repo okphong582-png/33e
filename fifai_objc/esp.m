@@ -374,7 +374,6 @@ static void ApplySilentAimRaw(uintptr_t hitObj, uintptr_t targetPlayer, Vec3 tar
             if (IsValidPtr((uintptr_t)go)) {
                 *(uintptr_t*)(hitObj + OFFSET_HitObject_HitGameObject) = (uintptr_t)go;
             }
-            *(int32_t*)(hitObj + OFFSET_HitObject_HitGroup) = 1;
         }
     }
 
@@ -645,20 +644,6 @@ static void applyNoHookMods(uintptr_t localPlayerPtr) {
                 *(float*)(feel + OFFSET_GunFeel_VisualMaxPitch)       = 0.0f;
                 *(float*)(feel + OFFSET_GunFeel_VisualMaxYaw)         = 0.0f;
                 *(float*)(feel + OFFSET_GunFeel_VisualYawScale)       = 0.0f;
-            }
-        }
-    }
-
-    if (g_aimHead || g_aimNeck) {
-        uintptr_t weapon = 0;
-        if (SafeRead(localPlayerPtr + OFFSET_Player_ActiveWeapon, &weapon, sizeof(weapon)) && IsValidPtr(weapon)) {
-            uintptr_t feel = 0;
-            if (SafeRead(weapon + OFFSET_Weapon_GunFeelProfile, &feel, sizeof(feel)) && IsValidPtr(feel)) {
-                *(float*)(feel + OFFSET_GunFeel_AdsSoftMaxH)         = 1.0f;
-                *(float*)(feel + OFFSET_GunFeel_AdsSoftMaxV)         = 1.0f;
-                *(float*)(feel + OFFSET_GunFeel_AdsSoftSustain)      = 1.0f;
-                *(float*)(feel + OFFSET_GunFeel_HipSoftSustain)      = 1.0f;
-                *(uint32_t*)(feel + OFFSET_GunFeel_StrongAimAssistShot) = 1;
             }
         }
     }
@@ -990,32 +975,12 @@ static void pollTick(void) {
         }
 
         if (g_isActivated && closestEnemy && localPlayerPtr && g_inMatch && g_localAlive && g_recoveryFrames == 0) {
-            if ((g_aimHead || g_aimNeck) && pLookRotation && pSetAimRotation) {
-                BOOL firingOrAim = NO;
-                if (pIsFiring && pIsFiring((void*)localPlayerPtr)) firingOrAim = YES;
-                if (pIsSighting && pIsSighting((void*)localPlayerPtr)) firingOrAim = YES;
-                if (firingOrAim) {
-                    int usePart = g_aimHead ? AimBodyPartHead : AimBodyPartNeck;
-                    Vec3 boneTarget = GetLiveAimWorld((uintptr_t)closestEnemy, usePart);
-                    if (boneTarget.x == 0 && boneTarget.y == 0 && boneTarget.z == 0) {
-                        boneTarget = closestAimWorld;
-                        boneTarget.y = closestAimWorld.y - BodyPartOffsetY((int)g_aimBodyPart) + BodyPartOffsetY(usePart);
-                    }
-                    Vec3 adir = V3_Sub(boneTarget, camPos);
-                    float alen = V3_Len(adir);
-                    if (alen > 0.1f && isfinite(alen)) {
-                        adir.x /= alen; adir.y /= alen; adir.z /= alen;
-                        Quat targetRot = pLookRotation(adir);
-                        pSetAimRotation((void*)localPlayerPtr, targetRot, true);
-                    }
-                }
-            }
-            if (g_silentAim || g_straightBullet) {
+            if (g_silentAim || g_aimHead || g_aimNeck || g_straightBullet) {
                 StartSilentAimThread();
                 g_silentMyPawn = localPlayerPtr;
-                if (g_silentAim) {
+                if (g_silentAim || g_aimHead || g_aimNeck) {
                     g_silentTargetPawn = (uintptr_t)closestEnemy;
-                    g_silentBodyPart = (int)g_aimBodyPart;
+                    g_silentBodyPart = g_aimHead ? AimBodyPartHead : (g_aimNeck ? AimBodyPartNeck : (int)g_aimBodyPart);
                     g_silentTargetX = closestAimWorld.x;
                     g_silentTargetY = closestAimWorld.y;
                     g_silentTargetZ = closestAimWorld.z;
