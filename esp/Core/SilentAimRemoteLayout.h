@@ -23,6 +23,7 @@
 #define SILENT_REMOTE_DIR_STAMP 156
 #define SILENT_REMOTE_MODIFIER_FIXES 160
 #define SILENT_REMOTE_SCOPED 168
+#define SILENT_REMOTE_WALLBANG 172
 
 #ifndef __ASSEMBLER__
 #include "SilentAimDirection.h"
@@ -46,7 +47,7 @@ struct alignas(8) State {
     SilentAimDirection::Point lastDir;
     uint32_t dirStamp = 0;
     uint64_t modifierFixes = 0;
-    uint32_t scoped = 0, padding5 = 0;
+    uint32_t scoped = 0, wallbang = 0;
 };
 static_assert(offsetof(State, original) == SILENT_REMOTE_ORIGINAL);
 static_assert(offsetof(State, clock) == SILENT_REMOTE_CLOCK);
@@ -70,5 +71,6 @@ static_assert(offsetof(State, lastDir) == SILENT_REMOTE_LAST_DIR);
 static_assert(offsetof(State, dirStamp) == SILENT_REMOTE_DIR_STAMP);
 static_assert(offsetof(State, modifierFixes) == SILENT_REMOTE_MODIFIER_FIXES);
 static_assert(offsetof(State, scoped) == SILENT_REMOTE_SCOPED);
+static_assert(offsetof(State, wallbang) == SILENT_REMOTE_WALLBANG);
 } // namespace SilentAimRemote
 #endif

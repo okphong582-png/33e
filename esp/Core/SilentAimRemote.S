@@ -203,6 +203,28 @@ _SilentAimRemoteStart:
     stp s0, s1, [x22, #0x40]
     str s2, [x22, #0x48]
     mov x27, #1
+    ldr w8, [x19, #SILENT_REMOTE_WALLBANG]
+    cbz w8, .LskipWallbang
+    fmov d4, #0.5
+    fcmp d3, d4
+    b.le .LskipWallbang
+    ldp w8, w9, [x22, #0x4C]
+    ldr w10, [x22, #0x54]
+    stp w8, w9, [sp, #144]
+    str w10, [sp, #152]
+    ldp s3, s4, [sp, #128]
+    ldr s5, [sp, #136]
+    fmov s6, #0.25
+    fmul s7, s0, s6
+    fsub s3, s3, s7
+    fmul s7, s1, s6
+    fsub s4, s4, s7
+    fmul s7, s2, s6
+    fsub s5, s5, s7
+    stp s3, s4, [x22, #0x4C]
+    str s5, [x22, #0x54]
+    mov x27, #3
+.LskipWallbang:
     str w26, [x19, #SILENT_REMOTE_PHASE]
     ldr x8, [x19, #SILENT_REMOTE_REDIRECTS]
     add x8, x8, #1
@@ -256,6 +278,11 @@ _SilentAimRemoteStart:
     ldr w10, [sp, #104]
     stp w8, w9, [x22, #0x40]
     str w10, [x22, #0x48]
+    tbz x27, #1, .Ldone
+    ldp w8, w9, [sp, #144]
+    ldr w10, [sp, #152]
+    stp w8, w9, [x22, #0x4C]
+    str w10, [x22, #0x54]
 .Ldone:
     add x8, x19, #SILENT_REMOTE_BUSY
     stlr wzr, [x8]

@@ -348,7 +348,7 @@ static inline UIColor *FHeaderBg() { return [UIColor colorWithRed:0.96 green:0.9
     y += 20;
 
     const BOOL vectorOn = MizzeVectorAimOn();
-    const CGFloat aimRows = vectorOn ? 4.0 : 3.0;
+    const CGFloat aimRows = vectorOn ? 5.0 : 4.0;
     UIView *aimContainer = [[UIView alloc] initWithFrame:CGRectMake(0, y, w, rowH * aimRows + 50 * 2)];
     aimContainer.backgroundColor = UIColor.clearColor;
     [self.scroll addSubview:aimContainer];
@@ -386,6 +386,7 @@ static inline UIColor *FHeaderBg() { return [UIColor colorWithRed:0.96 green:0.9
         ay += rowH;
     }
 
+    ay = [self addToggleRowInView:aimContainer title:@"Bật AimMagic" key:@"AimMagic" fallback:NO y:ay width:w rowH:rowH isSilent:NO isLast:NO];
     ay = [self addToggleRowInView:aimContainer title:@"Vòng FOV" key:@"ShowFov" fallback:YES y:ay width:w rowH:rowH isSilent:NO isLast:NO];
 
     // Đặt slider vào aimContainer để gắn kết chặt chẽ với cụm Silent Aim & Vòng FOV

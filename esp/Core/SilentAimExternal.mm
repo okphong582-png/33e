@@ -101,7 +101,7 @@ bool Publish(const SilentAimRemote::State &state) {
     if (WriteMapped(StateAddress() + start, (const uint8_t *)&state + start, end - start) != KERN_SUCCESS ||
         WriteMapped(StateAddress() + SILENT_REMOTE_MATCH, (const uint8_t *)&state + SILENT_REMOTE_MATCH,
             SILENT_REMOTE_HEAD_PERCENT + sizeof(uint32_t) - SILENT_REMOTE_MATCH) != KERN_SUCCESS) return false;
-    return WriteMapped(StateAddress() + SILENT_REMOTE_SCOPED, state.scoped) == KERN_SUCCESS &&
+    return WriteMapped(StateAddress() + SILENT_REMOTE_SCOPED, (const uint8_t *)&state.scoped, sizeof(uint64_t)) == KERN_SUCCESS &&
         WriteMapped(StateAddress() + SILENT_REMOTE_SEQUENCE, sequence) == KERN_SUCCESS;
 }
 void Clear() {
@@ -333,12 +333,17 @@ bool Eligible(uint64_t match, uint64_t local, uint64_t target) {
         !isLocalTeamMate(local, target) && Read(local + kKnocked, localKnock) && !localKnock &&
         Read(target + kKnocked, targetKnock) && !targetKnock;
 }
+bool wallbangEnabled = false;
 } // namespace
 
 void SilentAimSetEnabled(bool value) {
     std::lock_guard<std::recursive_mutex> guard(controllerMutex);
     enabled = value;
     if (!value) Uninstall();
+}
+void SilentAimSetWallbang(bool value) {
+    std::lock_guard<std::recursive_mutex> guard(controllerMutex);
+    wallbangEnabled = value;
 }
 void SilentAimClearTarget() {
     std::lock_guard<std::recursive_mutex> guard(controllerMutex);
@@ -410,6 +415,7 @@ int SilentAimUpdate(uint64_t base, uint64_t match, uint64_t local, uint64_t targ
     state.head = {head.x, head.y, head.z}; state.match = match;
     state.body = {body.x, body.y, body.z}; state.headPercent = headPercent;
     state.scoped = scoped ? 1u : 0u;
+    state.wallbang = wallbangEnabled ? 1u : 0u;
     state.deadline = mach_absolute_time() + 400000000ULL * timebase.denom / timebase.numer;
     return Publish(state) ? 8 : 9;
 }

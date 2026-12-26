@@ -74,6 +74,7 @@ static AimModePolicy::Type gAimType = AimModePolicy::Type::Head;
 static AimModePolicy::Activation gAimActivation = AimModePolicy::Activation::Off;
 static bool isAimNeck    = NO;
 static bool isSilentAim  = NO;
+static bool isAimMagic   = NO;
 static bool gAutoFire = false;
 static bool gAutoSwap = false, gTargetLine = true, gRunSpeed = false;
 static float gRunSpeedValue = 6;
@@ -160,6 +161,8 @@ void ESPSyncFromPrefs(void) {
         gAimSmoothedValid = false;
     }
     isSilentAim = silentEnabled;
+    isAimMagic = ESPPrefsBool(@"AimMagic", NO);
+    SilentAimSetWallbang(isAimMagic);
     gAutoSwap = false;
     gTargetLine = ESPPrefsBool(@"AimTargetLine", YES);
     gRunSpeed = legacyModesAvailable && ESPPrefsBool(@"RunSpeed", NO);
@@ -1027,7 +1030,7 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
         const bool knocked = get_IsKnockedDown(pawn);
         const bool visible = getIsVisible(pawn);
 
-        if ((isSilentAim || (triggerActive && visible)) && !knocked) {
+        if ((isSilentAim || isAimMagic || (triggerActive && visible)) && !knocked) {
             Vector3 head = getPositionExt(getHead(pawn));
             if (isAimNeck && !isSilentAim) head = AimPoint::Neck(head, hip);
             if (!IsZeroVec(head) && std::isfinite(head.x) &&
@@ -1043,7 +1046,11 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
                     }
                 } else {
                     selection.consider(pawn, screen.x, screen.y, screen.z, vw, vh, radius, true);
-                    if (selection.target == pawn) targetHead = head;
+                    if (selection.target == pawn) {
+                        targetHead = head;
+                        const auto chest = SilentAimPolicy::Chest({head.x,head.y,head.z},{hip.x,hip.y,hip.z});
+                        targetBody = {chest.x,chest.y,chest.z};
+                    }
                 }
             }
         }
@@ -1105,6 +1112,26 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
             self.aimAssistLayer.path=line.CGPath;
         }
     }
+    const uint64_t magicTarget = isSilentAim ? silentSelection.target : selection.target;
+    if (isAimMagic && magicTarget && !get_IsKnockedDown(local)) {
+        const uint8_t zeroByte = 0;
+        const uint64_t headCol = ReadAddr<uint64_t>(magicTarget + kHeadCollider);
+        const uint64_t hitOffsets[] = {
+            kPlayerViewHitInfo,
+            kPlayerTouchHitInfo,
+            kLastAimingInfoFromWeapon,
+        };
+        for (uint64_t hoff : hitOffsets) {
+            const uint64_t infoPtr = ReadAddr<uint64_t>(local + hoff);
+            if (!isVaildPtr(infoPtr)) continue;
+            WriteAddr<uint8_t>(infoPtr + kHitObjectInfo_ViewBlocked, zeroByte);
+            if (isVaildPtr(headCol)) {
+                WriteAddr<uint64_t>(infoPtr + kHitObjectInfo_HitCollider, headCol);
+            }
+        }
+        WriteAddr<uint64_t>(local + kLastAimingTargetFromWeapon, magicTarget);
+    }
+
     if (isSilentAim) {
         SilentAimSetEnabled(true);
         stats.aimState = SilentAimUpdate(Moudule_Base, match, local,
@@ -1126,11 +1153,13 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
 
     const bool vectorModeOn = (gAimType != AimModePolicy::Type::Silent) &&
         (gAimActivation != AimModePolicy::Activation::Off);
-    if (vectorModeOn) {
+    if (vectorModeOn || isAimMagic) {
         SilentAimSetEnabled(true);
-        const uint64_t activeTarget = (triggerActive && !get_IsKnockedDown(local)) ? selection.target : 0;
+        const uint64_t activeTarget = (vectorModeOn ? (triggerActive && !get_IsKnockedDown(local)) : (stats.firing && !get_IsKnockedDown(local))) ? selection.target : 0;
+        const uint32_t magicPercent = vectorModeOn ? 100u : silentHeadPercent;
+        const Vector3 activeBody = vectorModeOn ? targetHead : targetBody;
         stats.aimState = SilentAimUpdate(Moudule_Base, match, local,
-            activeTarget, targetHead, targetHead, 100u, stats.scoping);
+            activeTarget, targetHead, activeBody, magicPercent, stats.scoping);
         if (activeTarget && std::isfinite(myLoc.x) && std::isfinite(targetHead.x)) {
             const Vector3 rawDir = targetHead - myLoc;
             const float mag = Vector3::Magnitude(rawDir);
