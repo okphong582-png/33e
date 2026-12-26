@@ -300,7 +300,14 @@ static inline UIColor *FHeaderBg() { return [UIColor colorWithRed:0.96 green:0.9
     [row addSubview:lbl];
 
     MizzeCheckBox *box = [[MizzeCheckBox alloc] initWithFrame:CGRectMake(w - 58, (rowH - 32) * 0.5, 48, 32)];
-    box.on = isSilent ? MizzeAimEnabled() : ESPPrefsBool(key, fallback);
+    NSString *aimMode = objc_getAssociatedObject(box, "aimMode");
+    if ([aimMode isEqualToString:@"silent"]) {
+        box.on = MizzeSilentAimOn();
+    } else if ([aimMode isEqualToString:@"vector"]) {
+        box.on = MizzeVectorAimOn();
+    } else {
+        box.on = isSilent ? MizzeAimEnabled() : ESPPrefsBool(key, fallback);
+    }
 
     objc_setAssociatedObject(box, "key", key, OBJC_ASSOCIATION_COPY_NONATOMIC);
     objc_setAssociatedObject(box, "isSilent", @(isSilent), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -340,14 +347,45 @@ static inline UIColor *FHeaderBg() { return [UIColor colorWithRed:0.96 green:0.9
     [self.scroll addSubview:lbl1];
     y += 20;
 
-    ESPPrefsSetFloat(@"AimType", 2.0f);
-
-    UIView *aimContainer = [[UIView alloc] initWithFrame:CGRectMake(0, y, w, rowH * 2 + 50 * 2)];
+    const BOOL vectorOn = MizzeVectorAimOn();
+    const CGFloat aimRows = vectorOn ? 4.0 : 3.0;
+    UIView *aimContainer = [[UIView alloc] initWithFrame:CGRectMake(0, y, w, rowH * aimRows + 50 * 2)];
     aimContainer.backgroundColor = UIColor.clearColor;
     [self.scroll addSubview:aimContainer];
 
     CGFloat ay = 0;
-    ay = [self addToggleRowInView:aimContainer title:@"Bật Silent Aim" key:@"AimEnabled" fallback:NO y:ay width:w rowH:rowH isSilent:YES isLast:NO];
+    ay = [self addToggleRowInView:aimContainer title:@"Bật Silent Aim" key:@"AimSilentMode" fallback:NO y:ay width:w rowH:rowH isSilent:YES isLast:NO];
+    if (UIControl *c = self.controls.lastObject) objc_setAssociatedObject(c, "aimMode", @"silent", OBJC_ASSOCIATION_COPY_NONATOMIC);
+    if ([self.controls.lastObject isKindOfClass:MizzeCheckBox.class]) ((MizzeCheckBox *)self.controls.lastObject).on = MizzeSilentAimOn();
+
+    ay = [self addToggleRowInView:aimContainer title:@"Bật Aim Vector" key:@"AimVectorMode" fallback:NO y:ay width:w rowH:rowH isSilent:YES isLast:NO];
+    if (UIControl *c = self.controls.lastObject) objc_setAssociatedObject(c, "aimMode", @"vector", OBJC_ASSOCIATION_COPY_NONATOMIC);
+    if ([self.controls.lastObject isKindOfClass:MizzeCheckBox.class]) ((MizzeCheckBox *)self.controls.lastObject).on = vectorOn;
+
+    if (vectorOn) {
+        UIView *boneRow = [[UIView alloc] initWithFrame:CGRectMake(0, ay, w, rowH)];
+        boneRow.backgroundColor = UIColor.clearColor;
+        UILabel *boneLbl = [self label:@"Vị trí Aim" frame:CGRectMake(14, 0, w - 134, rowH) size:13.5 weight:UIFontWeightRegular];
+        boneLbl.textColor = FText();
+        [boneRow addSubview:boneLbl];
+
+        UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"Đầu", @"Cổ"]];
+        seg.frame = CGRectMake(w - 118, (rowH - 28) * 0.5, 104, 28);
+        seg.selectedSegmentIndex = ESPPrefsBool(@"AimVectorNeck", NO) ? 1 : 0;
+        seg.selectedSegmentTintColor = FTeal();
+        [seg setTitleTextAttributes:@{NSForegroundColorAttributeName: FText(), NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightMedium]} forState:UIControlStateNormal];
+        [seg setTitleTextAttributes:@{NSForegroundColorAttributeName: UIColor.whiteColor, NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]} forState:UIControlStateSelected];
+        [seg addTarget:self action:@selector(vectorBoneChanged:) forControlEvents:UIControlEventValueChanged];
+        [boneRow addSubview:seg];
+
+        UIView *bsep = [[UIView alloc] initWithFrame:CGRectMake(14, rowH - 0.5, w - 14, 0.5)];
+        bsep.backgroundColor = FSep();
+        [boneRow addSubview:bsep];
+        [aimContainer addSubview:boneRow];
+        [self.controls addObject:seg];
+        ay += rowH;
+    }
+
     ay = [self addToggleRowInView:aimContainer title:@"Vòng FOV" key:@"ShowFov" fallback:YES y:ay width:w rowH:rowH isSilent:NO isLast:NO];
 
     // Đặt slider vào aimContainer để gắn kết chặt chẽ với cụm Silent Aim & Vòng FOV
@@ -417,10 +455,31 @@ static inline UIColor *FHeaderBg() { return [UIColor colorWithRed:0.96 green:0.9
     self.scroll.contentOffset = CGPointMake(0, MAX(0, MIN(offset, y - self.scroll.bounds.size.height)));
 }
 
+- (void)vectorBoneChanged:(UISegmentedControl *)seg {
+    MizzeSetVectorBoneNeck(seg.selectedSegmentIndex == 1);
+    ESPClearAimLock();
+    ESPSyncFromPrefs();
+}
+
 - (void)toggleControlPressed:(MizzeCheckBox *)box {
     [box setOn:!box.on animated:YES];
     NSString *key = objc_getAssociatedObject(box, "key");
+    NSString *aimMode = objc_getAssociatedObject(box, "aimMode");
     BOOL isSilent = [objc_getAssociatedObject(box, "isSilent") boolValue];
+    if ([aimMode isEqualToString:@"silent"]) {
+        MizzeSetSilentAim(box.on);
+        ESPClearAimLock();
+        ESPSyncFromPrefs();
+        [self buildPage];
+        return;
+    }
+    if ([aimMode isEqualToString:@"vector"]) {
+        MizzeSetVectorAim(box.on);
+        ESPClearAimLock();
+        ESPSyncFromPrefs();
+        [self buildPage];
+        return;
+    }
     if (isSilent) {
         MizzeSetAimEnabled(box.on);
     } else {

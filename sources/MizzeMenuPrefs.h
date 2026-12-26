@@ -56,13 +56,45 @@ static inline void MizzePrepareCompactPrefs(void) {
         if (ESPPrefsBool(key,NO)) ESPPrefsSetBool(key,NO);
     if (!ESPPrefsBool(@"HideFeatureButtons",NO)) ESPPrefsSetBool(@"HideFeatureButtons",YES);
 }
+static inline BOOL MizzeSilentAimOn(void) {
+    return AimModePolicy::ReadType(ESPPrefsFloat(@"AimType",2))==AimModePolicy::Type::Silent &&
+        ESPPrefsBool(@"SilentAim",NO);
+}
+static inline BOOL MizzeVectorAimOn(void) {
+    return AimModePolicy::ReadType(ESPPrefsFloat(@"AimType",2))!=AimModePolicy::Type::Silent &&
+        AimModePolicy::ReadActivation(ESPPrefsFloat(@"AimActivation",0))!=AimModePolicy::Activation::Off;
+}
 static inline BOOL MizzeAimEnabled(void) {
-    return AimModePolicy::ReadType(ESPPrefsFloat(@"AimType",0))==AimModePolicy::Type::Silent ?
-        ESPPrefsBool(@"SilentAim",NO) : AimModePolicy::ReadActivation(ESPPrefsFloat(@"AimActivation",0))!=AimModePolicy::Activation::Off;
+    return MizzeSilentAimOn() || MizzeVectorAimOn();
+}
+static inline void MizzeSetSilentAim(BOOL enabled) {
+    if (enabled) {
+        ESPPrefsSetFloat(@"AimType", static_cast<int>(AimModePolicy::Type::Silent));
+        ESPPrefsSetBool(@"SilentAim", YES);
+        ESPPrefsSetFloat(@"AimActivation", static_cast<int>(AimModePolicy::Activation::Off));
+    } else {
+        ESPPrefsSetBool(@"SilentAim", NO);
+    }
+}
+static inline void MizzeSetVectorAim(BOOL enabled) {
+    if (enabled) {
+        const BOOL neck = ESPPrefsBool(@"AimVectorNeck", NO);
+        ESPPrefsSetBool(@"SilentAim", NO);
+        ESPPrefsSetFloat(@"AimType", static_cast<int>(neck ? AimModePolicy::Type::Neck : AimModePolicy::Type::Head));
+        ESPPrefsSetFloat(@"AimActivation", static_cast<int>(AimModePolicy::Activation::Always));
+    } else {
+        ESPPrefsSetFloat(@"AimActivation", static_cast<int>(AimModePolicy::Activation::Off));
+    }
+}
+static inline void MizzeSetVectorBoneNeck(BOOL neck) {
+    ESPPrefsSetBool(@"AimVectorNeck", neck);
+    if (MizzeVectorAimOn()) {
+        ESPPrefsSetFloat(@"AimType", static_cast<int>(neck ? AimModePolicy::Type::Neck : AimModePolicy::Type::Head));
+    }
 }
 static inline void MizzeSetAimEnabled(BOOL enabled) {
     const BOOL silent=AimModePolicy::ReadType(ESPPrefsFloat(@"AimType",0))==AimModePolicy::Type::Silent;
     ESPPrefsSetBool(@"SilentAim",enabled && silent);
     ESPPrefsSetFloat(@"AimActivation",static_cast<int>(enabled && !silent ?
-        AimModePolicy::Activation::Fire : AimModePolicy::Activation::Off));
+        AimModePolicy::Activation::Always : AimModePolicy::Activation::Off));
 }
