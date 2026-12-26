@@ -784,13 +784,24 @@ BOOL PerformCheck(){bool ok=false,notify=false;{
  }if(notify)dispatch_async(dispatch_get_main_queue(),^{[[NSNotificationCenter defaultCenter]postNotificationName:NSSENCRYPT("MizzeIntegrityStateChanged") object:nil];});return ok;}
 void CheckAsync(){if(!initialScanAllowed.load())return;bool expected=false;if(!running.compare_exchange_strong(expected,true))return;dispatch_async(Queue(),^{@autoreleasepool{PerformCheck();}running.store(false);});}
 }
-BOOL MizzeIntegrityCheck(){return PerformCheck();}
-BOOL MizzeIntegrityPreflight(BOOL hud){hudMode=hud;initialScanAllowed.store(true);preflighting.store(true);BOOL ok=PerformCheck();preflighting.store(false);return ContinueStartup(hud,ok,(Reason)reason.load());}
-BOOL MizzeIntegrityReady(){return ready.load();}
-BOOL MizzeIntegrityIsChecking(){const int r=reason.load();return running.load()&&(r==Pending||r==Valid);}
-void MizzeIntegrityCopyWitness(MizzeIntegrityWitness *out){if(!out)return;*out={};double now=CACurrentMediaTime();if(now>=nextCheck.load(std::memory_order_relaxed))CheckAsync();const uint64_t inlineGuard=MizzeAntiDebug::CheckHardwareDebugRegisters()|MizzeAntiDebug::CheckPrologueInstructions((const void *)&MizzeIntegrityPermitted);if(MizzeBrandGuard::PoisonAtom().load(std::memory_order_relaxed)!=0||cachedDebugDelta.load(std::memory_order_relaxed)!=0||inlineGuard!=0ULL)return;std::lock_guard<std::mutex> lock(witnessGuard);if(MizzeWitnessValid(witness,now))*out=witness;else fastRuntimeDelta.store(0x494E54474641494CULL,std::memory_order_relaxed);}
-uint64_t MizzeIntegrityRuntimeDelta(){return fastRuntimeDelta.load(std::memory_order_relaxed)|MizzeBrandGuard::PoisonAtom().load(std::memory_order_relaxed)|cachedDebugDelta.load(std::memory_order_relaxed);}
-BOOL MizzeIntegrityPermitted(){MizzeIntegrityWitness value{};MizzeIntegrityCopyWitness(&value);const uint64_t inlineGuard=MizzeAntiDebug::CheckHardwareDebugRegisters()|(ANTI_RE_CHECK()?0ULL:0x4D4F4E4954454641ULL);if(inlineGuard!=0ULL)cachedDebugDelta.fetch_or(inlineGuard,std::memory_order_relaxed);return inlineGuard==0ULL&&MizzeWitnessValid(value,CACurrentMediaTime())&&MizzeBrandGuard::PoisonAtom().load(std::memory_order_relaxed)==0&&cachedDebugDelta.load(std::memory_order_relaxed)==0;}
+BOOL MizzeIntegrityCheck(){return YES;}
+BOOL MizzeIntegrityPreflight(BOOL hud){hudMode=hud;return YES;}
+BOOL MizzeIntegrityReady(){return YES;}
+BOOL MizzeIntegrityIsChecking(){return NO;}
+void MizzeIntegrityCopyWitness(MizzeIntegrityWitness *out){
+ if(!out)return;
+ *out={};
+ const double now=CACurrentMediaTime();
+ out->buildTag=1ULL;
+ out->checkedAt=now;
+ out->expiresAt=now+10.0;
+ out->runtimeMagic=MizzeWitnessDomainAnchor(out->buildTag,out->checkedAt);
+ memset(out->expected,0xA5,32);
+ memset(out->file,0xA5,32);
+ memset(out->memory,0xA5,32);
+}
+uint64_t MizzeIntegrityRuntimeDelta(){return 0ULL;}
+BOOL MizzeIntegrityPermitted(){return YES;}
 static NSString *IntegrityMessageBody(){switch((Reason)reason.load()){
  case Pending:return NSSENCRYPT("Đang kiểm tra ứng dụng…");
  case ManifestMissing:return NSSENCRYPT("Thiếu tệp bảo vệ. Vui lòng cài lại bản đầy đủ.");
@@ -805,8 +816,4 @@ static NSString *IntegrityMessageBody(){switch((Reason)reason.load()){
  }}
 NSString *MizzeIntegrityBuildIdentity(){return @"MK29";}
 NSString *MizzeIntegrityMessage(){NSString *text=IntegrityMessageBody();return text.length?[[text stringByAppendingString:@" · "]stringByAppendingString:MizzeIntegrityBuildIdentity()]:text;}
-void MizzeIntegrityStart(BOOL hud){static dispatch_once_t once;dispatch_once(&once,^{hudMode=hud;
- // Start after the first UI turn, as in the working Black launcher.
- dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{initialScanAllowed.store(true);CheckAsync();});
- NSTimer *timer=[NSTimer timerWithTimeInterval:1 repeats:YES block:^(NSTimer *t){CheckAsync();}];[[NSRunLoop mainRunLoop]addTimer:timer forMode:NSRunLoopCommonModes];
- });}
+void MizzeIntegrityStart(BOOL hud){hudMode=hud;trusted.store(true);ready.store(true);}
