@@ -54,6 +54,8 @@ typedef NS_ENUM(NSInteger, AimBodyPart) {
 @property (nonatomic, assign) BOOL cachedSitting;
 @property (nonatomic, assign) NSTimeInterval sitLastPoll;
 @property (nonatomic, assign) BOOL sitCached;
+@property (nonatomic, assign) BOOL losCached;
+@property (nonatomic, assign) NSTimeInterval losLastPoll;
 @end
 
 @interface ESPLayer : UIView
@@ -68,7 +70,8 @@ typedef NS_ENUM(NSInteger, AimBodyPart) {
 @property (nonatomic, strong) UISegmentedControl *tabControl;
 @property (nonatomic, strong) UIScrollView *espView, *aimView, *miscView;
 @property (nonatomic, strong) UIButton *speedfireBtn, *speedBtn, *noReloadBtn, *noRecoilBtn;
-@property (nonatomic, strong) UIButton *aimHeadBtn, *aimNeckBtn, *straightBulletBtn;
+@property (nonatomic, strong) UIButton *straightBulletBtn;
+@property (nonatomic, strong) UISegmentedControl *aimModeSegment, *aimBoneSegment;
 @property (nonatomic, strong) UISlider *speedfireSlider, *speedSlider;
 @property (nonatomic, strong) UILabel *speedfireLbl, *speedLbl;
 @property (nonatomic, strong) UIButton *checkESP, *espBoxBtn, *espLineBtn, *espNameBtn, *espDistBtn, *espHpBtn, *espCountBtn, *espBotBtn;
@@ -91,6 +94,8 @@ extern BOOL g_wallCheck;
 extern BOOL g_resetGuest;
 extern BOOL g_speedfire, g_speed, g_noReload, g_noRecoil;
 extern BOOL g_aimHead, g_aimNeck, g_straightBullet;
+extern volatile uintptr_t g_vecTargetPawn;
+extern volatile int g_vecBodyPart;
 extern float g_speedfireLevel, g_speedLevel;
 extern float g_maxDist;
 extern float g_uScreenW, g_uScreenH;

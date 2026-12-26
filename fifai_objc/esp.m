@@ -25,7 +25,9 @@ BOOL g_wallCheck = YES;
 BOOL g_resetGuest = NO;
 BOOL g_speedfire = NO, g_speed = NO, g_noReload = NO, g_noRecoil = NO;
 BOOL g_aimHead = NO, g_aimNeck = NO, g_straightBullet = NO;
-float g_speedfireLevel = 2.0f, g_speedLevel = 1.5f;
+float g_speedfireLevel = 1.4f, g_speedLevel = 1.3f;
+volatile uintptr_t g_vecTargetPawn = 0;
+volatile int g_vecBodyPart = 0;
 float g_maxDist = 250.0f;
 float g_uScreenW = 1920.0f;
 float g_uScreenH = 1080.0f;
@@ -338,7 +340,7 @@ static BOOL HasLineOfSight(Vec3 from, Vec3 to, uintptr_t targetPlayer) {
     return YES;
 }
 
-static void ApplySilentAimRaw(uintptr_t hitObj, uintptr_t targetPlayer, Vec3 targetPos) {
+static void ApplySilentAimRaw(uintptr_t hitObj, uintptr_t targetPlayer, Vec3 targetPos, int shotBodyPart) {
     if (!IsValidPtr(hitObj)) return;
     if (targetPos.x == 0 && targetPos.y == 0 && targetPos.z == 0) return;
     if (isnan(targetPos.x) || isnan(targetPos.y) || isnan(targetPos.z)) return;
@@ -364,7 +366,7 @@ static void ApplySilentAimRaw(uintptr_t hitObj, uintptr_t targetPlayer, Vec3 tar
     *(Vec3*)(hitObj + OFFSET_HitObject_RayDir)      = newDir;
     *(Vec3*)(hitObj + OFFSET_HitObject_HitLocation) = targetPos;
 
-    if (IsValidPtr(targetPlayer) && pGetHeadCollider && pGetGameObject) {
+    if (IsValidPtr(targetPlayer) && shotBodyPart == 0 && pGetHeadCollider && pGetGameObject) {
         void* headCollider = pGetHeadCollider((void*)targetPlayer);
         if (IsValidPtr((uintptr_t)headCollider)) {
             *(uintptr_t*)(hitObj + OFFSET_HitObject_HitCollider) = (uintptr_t)headCollider;
@@ -372,6 +374,7 @@ static void ApplySilentAimRaw(uintptr_t hitObj, uintptr_t targetPlayer, Vec3 tar
             if (IsValidPtr((uintptr_t)go)) {
                 *(uintptr_t*)(hitObj + OFFSET_HitObject_HitGameObject) = (uintptr_t)go;
             }
+            *(int32_t*)(hitObj + OFFSET_HitObject_HitGroup) = 1;
         }
     }
 
@@ -396,7 +399,7 @@ static Vec3 GetLiveAimWorld(uintptr_t player, int bodyPart) {
     if (!IsValidVec3(headWS)) return result;
 
     if (bodyPart == 0) {
-        result = headWS; result.y += 0.05f;
+        result = headWS;
     } else if (bodyPart == 1) {
         result = headWS; result.y -= 0.16f;
     } else {
@@ -508,7 +511,7 @@ static void* silentThreadFunc(void* arg) {
                     int guard = 0;
                     do {
                         if (!g_isActivated || !g_inMatch || !g_localAlive || !g_silentActive) break;
-                        ApplySilentAimRaw(ho, targetPawn, targetPos);
+                        ApplySilentAimRaw(ho, targetPawn, targetPos, shotBodyPart);
                         guard++;
                         if ((guard & 1) == 0) {
                             Vec3 f2 = GetLiveAimWorld(targetPawn, shotBodyPart);
@@ -520,9 +523,9 @@ static void* silentThreadFunc(void* arg) {
                         }
                         uint64_t t = mach_absolute_time() - start;
                         elapsedUs = (t * tb.numer / tb.denom) / 1000;
-                        uintptr_t cur = *(uintptr_t*)(mp + OFFSET_Player_LocalHitObject);
-                        if (IsValidPtr(cur) && cur != ho) break;
-                    } while (elapsedUs < 50000 && guard < 50000);
+                        uintptr_t cur = 0;
+                        if (SafeRead(mp + OFFSET_Player_LocalHitObject, &cur, sizeof(cur)) && IsValidPtr(cur) && cur != ho) break;
+                    } while (elapsedUs < 12000 && guard < 12000);
                 } else {
                     Vec3 fresh = GetLiveAimWorld(targetPawn, shotBodyPart);
                     Vec3 targetPos;
@@ -537,7 +540,7 @@ static void* silentThreadFunc(void* arg) {
                         targetPos = liveValid ? liveTarget : (Vec3){g_silentTargetX, g_silentTargetY, g_silentTargetZ};
                     }
                     if (targetPos.x != 0 || targetPos.y != 0 || targetPos.z != 0) {
-                        ApplySilentAimRaw(ho, targetPawn, targetPos);
+                        ApplySilentAimRaw(ho, targetPawn, targetPos, shotBodyPart);
                     }
                     usleep(100);
                 }
@@ -569,8 +572,8 @@ static BOOL isPlayerSittingOrLying(void* player, Vec3 footWS, Vec3 headWS) {
 }
 
 static float BodyPartOffsetY(int part) {
-    if (part == AimBodyPartHead) return 0.05f;
-    if (part == AimBodyPartNeck) return -0.20f;
+    if (part == AimBodyPartHead) return 0.0f;
+    if (part == AimBodyPartNeck) return -0.16f;
     return -0.45f;
 }
 
@@ -579,8 +582,10 @@ static void applyNoHookMods(uintptr_t localPlayerPtr) {
     uintptr_t attrs = 0;
     if (SafeRead(localPlayerPtr + OFFSET_Player_Attributes, &attrs, sizeof(attrs)) && IsValidPtr(attrs)) {
         if (g_speedfire) {
-            float scale = 1.0f / (g_speedfireLevel > 1.0f ? g_speedfireLevel : 1.0f);
-            if (scale < 0.1f) scale = 0.1f;
+            float lvl = g_speedfireLevel;
+            if (lvl < 1.0f) lvl = 1.0f;
+            if (lvl > 1.6f) lvl = 1.6f;
+            float scale = 1.0f / lvl;
             *(float*)(attrs + OFFSET_Attributes_FireIntervalScale)    = scale;
             *(float*)(attrs + OFFSET_Attributes_FireIntervalScaleTwo) = scale;
             prevSpeedfire = YES;
@@ -591,7 +596,9 @@ static void applyNoHookMods(uintptr_t localPlayerPtr) {
         }
 
         if (g_speed) {
-            float spd = g_speedLevel >= 1.0f ? g_speedLevel : 1.0f;
+            float spd = g_speedLevel;
+            if (spd < 1.0f) spd = 1.0f;
+            if (spd > 1.5f) spd = 1.5f;
             *(float*)(attrs + OFFSET_Attributes_RunSpeedUpScale) = spd;
             *(float*)(attrs + OFFSET_Attributes_MoveSpeedScale)  = spd;
             prevSpeed = YES;
@@ -602,19 +609,15 @@ static void applyNoHookMods(uintptr_t localPlayerPtr) {
         }
 
         if (g_noReload) {
-            *(uint8_t*)(attrs + OFFSET_Attributes_ReloadNoConsume) = 1;
-            *(uint8_t*)(attrs + OFFSET_Attributes_ShootNoReload)   = 1;
-            *(float*)(attrs + OFFSET_Attributes_ReloadScale)       = 0.01f;
+            *(float*)(attrs + OFFSET_Attributes_ReloadScale) = 0.45f;
             prevNoReload = YES;
         } else if (prevNoReload) {
-            *(uint8_t*)(attrs + OFFSET_Attributes_ReloadNoConsume) = 0;
-            *(uint8_t*)(attrs + OFFSET_Attributes_ShootNoReload)   = 0;
-            *(float*)(attrs + OFFSET_Attributes_ReloadScale)       = 1.0f;
+            *(float*)(attrs + OFFSET_Attributes_ReloadScale) = 1.0f;
             prevNoReload = NO;
         }
     }
 
-    if (g_noRecoil || g_straightBullet || g_aimHead || g_aimNeck) {
+    if (g_noRecoil || g_straightBullet) {
         uintptr_t weapon = 0;
         if (SafeRead(localPlayerPtr + OFFSET_Player_ActiveWeapon, &weapon, sizeof(weapon)) && IsValidPtr(weapon)) {
             uintptr_t feel = 0;
@@ -628,10 +631,6 @@ static void applyNoHookMods(uintptr_t localPlayerPtr) {
                 *(float*)(feel + OFFSET_GunFeel_HipRecoilPitchMax)    = 0.0f;
                 *(float*)(feel + OFFSET_GunFeel_HipRecoilYawScale)    = 0.0f;
                 *(float*)(feel + OFFSET_GunFeel_HipRecoilPitchMin)    = 0.0f;
-                *(float*)(feel + OFFSET_GunFeel_AdsSpreadLimit)       = 0.0f;
-                *(float*)(feel + OFFSET_GunFeel_AdsSpreadStart)       = 0.0f;
-                *(float*)(feel + OFFSET_GunFeel_HipSpreadLimit)       = 0.0f;
-                *(float*)(feel + OFFSET_GunFeel_HipSpreadStart)       = 0.0f;
                 *(float*)(feel + OFFSET_GunFeel_AdsRecoilYawNoise)    = 0.0f;
                 *(float*)(feel + OFFSET_GunFeel_AdsRecoilPitchNoise)  = 0.0f;
                 *(float*)(feel + OFFSET_GunFeel_HipRecoilYawMin)      = 0.0f;
@@ -970,7 +969,13 @@ static void pollTick(void) {
 
             BOOL wantLock = (g_silentAim || g_aimHead || g_aimNeck);
             if (wantLock && canAim && distC <= g_fov && distC < minScreenDist) {
-                if (g_wallCheck && !HasLineOfSight(losOrigin, aimWorld, (uintptr_t)player)) continue;
+                if (g_wallCheck) {
+                    if (now - t.losLastPoll > 0.08) {
+                        t.losCached = HasLineOfSight(losOrigin, aimWorld, (uintptr_t)player);
+                        t.losLastPoll = now;
+                    }
+                    if (!t.losCached) continue;
+                }
                 minScreenDist = distC;
                 closestEnemy = player;
                 closestAimWorld = aimWorld;
@@ -991,19 +996,17 @@ static void pollTick(void) {
                 if (pIsSighting && pIsSighting((void*)localPlayerPtr)) firingOrAim = YES;
                 if (firingOrAim) {
                     int usePart = g_aimHead ? AimBodyPartHead : AimBodyPartNeck;
-                    Vec3 boneTarget = closestAimWorld;
-                    boneTarget.y = closestAimWorld.y - BodyPartOffsetY((int)g_aimBodyPart) + BodyPartOffsetY(usePart);
+                    Vec3 boneTarget = GetLiveAimWorld((uintptr_t)closestEnemy, usePart);
+                    if (boneTarget.x == 0 && boneTarget.y == 0 && boneTarget.z == 0) {
+                        boneTarget = closestAimWorld;
+                        boneTarget.y = closestAimWorld.y - BodyPartOffsetY((int)g_aimBodyPart) + BodyPartOffsetY(usePart);
+                    }
                     Vec3 adir = V3_Sub(boneTarget, camPos);
                     float alen = V3_Len(adir);
                     if (alen > 0.1f && isfinite(alen)) {
                         adir.x /= alen; adir.y /= alen; adir.z /= alen;
                         Quat targetRot = pLookRotation(adir);
-                        Quat finalRot = targetRot;
-                        if (pGetAimRotation && pQuatSlerp) {
-                            Quat curRot = pGetAimRotation((void*)localPlayerPtr);
-                            finalRot = pQuatSlerp(curRot, targetRot, 0.95f);
-                        }
-                        pSetAimRotation((void*)localPlayerPtr, finalRot, true);
+                        pSetAimRotation((void*)localPlayerPtr, targetRot, true);
                     }
                 }
             }
