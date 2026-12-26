@@ -985,6 +985,8 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
     const auto silentConfig = SilentAimPolicy::Resolve(stats.scoping, silentAutoConfig, silentFovPercent, silentMaxDistance);
     activeSilentFov = silentConfig.fov;
     const float activeSilentDistance = silentConfig.distance;
+    const bool vectorModeActive = (gAimType != AimModePolicy::Type::Silent) &&
+        (gAimActivation != AimModePolicy::Activation::Off);
     const bool triggerActive = gAimType != AimModePolicy::Type::Silent && !get_IsKnockedDown(local) &&
         AimModePolicy::Triggered(gAimActivation, stats.firing, stats.scoping);
     stats.aimState = triggerActive ? 2 : 1;
@@ -1030,9 +1032,10 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
         const bool knocked = get_IsKnockedDown(pawn);
         const bool visible = getIsVisible(pawn);
 
-        if ((isSilentAim || isAimMagic || (triggerActive && visible)) && !knocked) {
+        if ((isSilentAim || isAimMagic || vectorModeActive) && !knocked && (isSilentAim || isAimMagic || visible)) {
             Vector3 head = getPositionExt(getHead(pawn));
             if (isAimNeck && !isSilentAim) head = AimPoint::Neck(head, hip);
+            else if (!isSilentAim && AimPoint::Valid(head)) head.y += 0.035f;
             if (!IsZeroVec(head) && std::isfinite(head.x) &&
                 std::isfinite(head.y) && std::isfinite(head.z)) {
                 const Vector3 screen = WorldToScreenLayer(head, matrix, vpW, vpH, vw, vh);
@@ -1154,7 +1157,7 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
         (gAimActivation != AimModePolicy::Activation::Off);
     if (vectorModeOn || isAimMagic) {
         SilentAimSetEnabled(true);
-        const uint64_t activeTarget = (vectorModeOn ? (triggerActive && !get_IsKnockedDown(local)) : (stats.firing && !get_IsKnockedDown(local))) ? selection.target : 0;
+        const uint64_t activeTarget = (!get_IsKnockedDown(local)) ? selection.target : 0;
         const uint32_t magicPercent = vectorModeOn ? 100u : silentHeadPercent;
         const Vector3 activeBody = vectorModeOn ? targetHead : targetBody;
         stats.aimState = SilentAimUpdate(Moudule_Base, match, local,
