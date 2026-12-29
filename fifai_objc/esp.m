@@ -1,6 +1,7 @@
 #import "Shared.h"
 #import "Offsets.h"
 #import "reset_guest.h"
+#import "AntiBan.h"
 #import <mach-o/dyld.h>
 #import <mach/mach_time.h>
 #import <mach/mach.h>
@@ -524,7 +525,8 @@ static void* silentThreadFunc(void* arg) {
                         elapsedUs = (t * tb.numer / tb.denom) / 1000;
                         uintptr_t cur = 0;
                         if (SafeRead(mp + OFFSET_Player_LocalHitObject, &cur, sizeof(cur)) && IsValidPtr(cur) && cur != ho) break;
-                    } while (elapsedUs < 12000 && guard < 12000);
+                        usleep(80);
+                    } while (elapsedUs < 10000 && guard < 120);
                 } else {
                     Vec3 fresh = GetLiveAimWorld(targetPawn, shotBodyPart);
                     Vec3 targetPos;
@@ -652,6 +654,7 @@ static void applyNoHookMods(uintptr_t localPlayerPtr) {
 static void pollTick(void) {
     @autoreleasepool {
     @try {
+        AbTickAntiBan();
         if (!g_isActivated) { enterRecovery(5); return; }
         if (g_recoveryFrames > 0) {
             g_recoveryFrames--;
@@ -1029,11 +1032,13 @@ void startPolling(void) {
 
 void tryFindUnity(void) {
     if (g_base) return;
-    for (int i = 0; i < (int)_dyld_image_count(); i++) {
-        const char* nm = _dyld_get_image_name(i);
+    uint32_t cnt = AbRawDyldCount();
+    for (uint32_t i = 0; i < cnt; i++) {
+        const char* nm = AbRawDyldName(i);
         if (nm && strstr(nm, "UnityFramework")) {
-            g_base = (uintptr_t)_dyld_get_image_header(i);
+            g_base = (uintptr_t)AbRawDyldHeader(i);
             resolveFns();
+            AbInstallIl2CppAntiBan(g_base);
             return;
         }
     }

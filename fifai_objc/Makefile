@@ -8,7 +8,7 @@ FINALPACKAGE = 1
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = tanhdz1
-tanhdz1_FILES = Tweak.m esp.m menu.m
+tanhdz1_FILES = Tweak.m esp.m menu.m AntiBan.m
 
 JR_FRAMEWORK_DIR = $(THEOS_PROJECT_DIR)
 JR_FRAMEWORK     = $(JR_FRAMEWORK_DIR)/JRMemory.framework

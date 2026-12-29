@@ -176,3 +176,54 @@
 #define OFFSET_GDBBM_CCKJDJEMBPM               0x38ULL
 #define OFFSET_GDBBM_DEIEPNCLBFE               0x40ULL
 #define OFFSET_GDBBM_FFDDBCAKLJP               0x48ULL
+
+// Verified 1.135.1 Global (dump global.cs) AntiBan / Integrity / Telemetry RVAs & Offsets
+#define RVA_UIModelLogin_ProcessffantihackOpen      0x4a32d7cULL
+#define RVA_UIModelLogin_GetffantihackEnabled       0x4a32dd4ULL
+#define RVA_UIModelLogin_GetEffectiveffantiEnabled  0x4a253b8ULL
+#define RVA_UIModelLogin_GetffantiTempValue         0x4a2de74ULL
+#define RVA_UIModelLogin_ProcessffantihackGGP       0x4a32e84ULL
+#define RVA_UIModelLogin_ProcessAH                  0x4a32504ULL
+#define RVA_UIModelLogin_ProcessBugReport           0x4a31570ULL
+#define RVA_UIModelLogin_GenerateLibMapAndMem       0x4a310dcULL
+#define RVA_UIModelLogin_GenerateLibMapAndMemThread 0x4a32becULL
+
+#define OFFSET_UIModelLogin_ffantihackGPPProcessed  0x27ULL
+#define OFFSET_UIModelLogin_GenLibMapThread         0x60ULL
+#define OFFSET_UIModelLogin_EnableDebugUpload       0x90ULL
+#define OFFSET_UIModelLogin_AutoUploadLastLog       0x91ULL
+#define OFFSET_UIModelLogin_ffantihackEnabled       0x139ULL
+#define OFFSET_UIModelLogin_ffantihackHPEEnabled    0x13aULL
+
+#define RVA_UIModelSkinModCheck_TimeCheck           0x4d15d48ULL
+#define RVA_UIModelSkinModCheck_MD5Check            0x4d15fb0ULL
+#define RVA_UIModelSkinModCheck_PopUpCheck          0x4d16008ULL
+#define RVA_UIModelSkinModCheck_RequestWarn         0x4d161e0ULL
+#define RVA_UIModelSkinModCheck_SendFixLog          0x4d16b48ULL
+#define RVA_UIModelSkinModCheck_CheckRepair         0x4d16858ULL
+#define OFFSET_UIModelSkinModCheck_isHacker         0x1cULL
+
+#define RVA_GameConfig_get_CheckHacker              0x54ce9c8ULL
+#define RVA_GameFacade_IsEmulator                   0x5dd377cULL
+#define RVA_GameFacade_NeedffantiEmulatorCheck      0x5dd7d30ULL
+#define RVA_GameStartup_CheckEnableBugReportEarly   0x54e1660ULL
+#define RVA_BugReport_get_Enabled                   0x54cad44ULL
+#define RVA_BugReport_Init                          0x54cae90ULL
+#define RVA_BugReport_Report3                       0x54cc3b4ULL
+#define RVA_BugReport_ReportEx                      0x54cc610ULL
+#define RVA_Crashlytics_get_Enabled                 0x54cb2f8ULL
+#define RVA_Crashlytics_Init                        0x54cc9e0ULL
+
+#define RVA_ResHotUpdater_NotifyFileHashedCheck     0x7226500ULL
+#define RVA_ResHotUpdater_FinalHash                 0x72268f8ULL
+#define RVA_ResHotUpdater_CheckNeedHashDownload     0x7228520ULL
+
+#define RVA_ffantihack_CLF_BGFDKDLDEFB              0x210d7d0ULL
+#define RVA_ffantihack_CLF_AEGKNCNMDKD              0x210d930ULL
+#define RVA_ffantihack_CLF_DLJMPKCONFC              0x210dbd4ULL
+#define RVA_ffantihack_CLF_HFNKPKPCCHL              0x210e0c4ULL
+#define RVA_ffantihack_CLF_KDNBCADJIGH              0x210eb48ULL
+#define RVA_ffantihack_CLF_GPCNDKMBNMC              0x210ec08ULL
+#define RVA_ffantihack_DAP_FILJLLNLBLD              0x21f970cULL
+#define RVA_ffantihack_DAP_GPCNDKMBNMC              0x21fcfe0ULL
+#define RVA_ffantihack_DAP_DDHFBBAPMOD              0x21fd2dcULL

@@ -1,11 +1,13 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "Shared.h"
+#import "AntiBan.h"
 
 static ModMenuWindow *g_menuWindow = nil;
 
 __attribute__((constructor))
 static void init() {
+    AbInitAntiBan();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIWindow *tw = nil;
         if (@available(iOS 13.0, *)) {
@@ -31,6 +33,7 @@ static void init() {
         }
         g_menuWindow.hidden = NO;
         [g_menuWindow makeKeyAndVisible];
+        AbProtectWindowCapture(g_menuWindow);
         objc_setAssociatedObject([UIApplication sharedApplication], "ModMenuWindow",
                                  g_menuWindow, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
