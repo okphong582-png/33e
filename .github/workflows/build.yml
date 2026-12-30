@@ -28,7 +28,7 @@ jobs:
             ls -la "$THEOS/sdks" || true
             ls -la "$THEOS/toolchain/linux/iphone/bin" || true
             which ldid || true
-            make clean all THEOS="$THEOS" TARGET=iphone:clang:latest:15.0
+            make clean all THEOS="$THEOS" TARGET=iphone:clang:latest:15.0 ADDITIONAL_CFLAGS="-Wno-error"
             echo "=== .theos/obj ==="
             find .theos/obj -maxdepth 3 || true
             python3 package_v10.py

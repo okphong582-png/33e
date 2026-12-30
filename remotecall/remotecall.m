@@ -783,6 +783,7 @@ static BOOL rc_install_actions(uint64_t targetThread, uint64_t targetTro,
         uint64_t currentDummyTro = rc_tro_of(dummyThread);
         if (!currentDummyTro) continue;
         kstack = ks;
+        (void)kstack;
         if (!slot) {
             slot = rc_find_spilled_tro(ks, dummyTro, currentDummyTro,
                                        &savedTro);
