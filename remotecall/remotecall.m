@@ -993,6 +993,9 @@ typedef struct {
     uint64_t thread;
     uint64_t tro;
     uint64_t task;
+    pid_t targetPid;
+    double lastCheckinSec;
+    int callsSinceCheckin;
     rc_thread_state64 original;   // state to restore
     BOOL haveOriginal;
     // The exception whose reply we are holding.  Keeping the fault pending
@@ -1002,6 +1005,29 @@ typedef struct {
     rc_exception_message pending;
     BOOL havePending;
 } rc_session;
+
+static BOOL rc_thread_is_live(uint64_t thread, uint64_t task, uint64_t tro, pid_t targetPid)
+{
+    if (targetPid > 0 && RCDemoPIDForName("SpringBoard") != targetPid) {
+        return NO;
+    }
+    if (!rc_kptr_ok(thread) || !rc_kptr_ok(task) || !rc_kptr_ok(tro)) {
+        return NO;
+    }
+    uint64_t curTro = rc_tro_of(thread);
+    if (!curTro || curTro != tro) {
+        return NO;
+    }
+    if (rc64_fast(curTro + RC_TRO_TASK) != task) {
+        return NO;
+    }
+    uint64_t threads[64];
+    int n = rc_task_threads2(task, threads, 64);
+    for (int i = 0; i < n; i++) {
+        if (threads[i] == thread) return YES;
+    }
+    return NO;
+}
 
 static BOOL rc_wait_exception(mach_port_t port, rc_exception_message *exc,
                               int timeoutMs)
@@ -1039,6 +1065,9 @@ static BOOL rc_session_start(rc_session *s, uint64_t thread, uint64_t tro,
     s->thread = thread;
     s->tro = tro;
     s->task = task;
+    s->targetPid = RCDemoPIDForName("SpringBoard");
+    s->lastCheckinSec = CFAbsoluteTimeGetCurrent();
+    s->callsSinceCheckin = 0;
     // Platform tasks (SpringBoard) enforce PAC on exception-reply state.
     // Disable user JOP on the target thread first: this is safe to attempt
     // before any exception is armed, and on failure we abort with the target
@@ -1097,6 +1126,10 @@ static BOOL rc_session_start(rc_session *s, uint64_t thread, uint64_t tro,
 static BOOL rc_session_resume(rc_session *s)
 {
     if (!s->exPort || !s->thread || !s->task || s->havePending) return NO;
+    if (!rc_thread_is_live(s->thread, s->task, s->tro, s->targetPid)) {
+        NSLog(@"[rc] session: resume abort — target thread/SpringBoard no longer live (pid=%d)", s->targetPid);
+        return NO;
+    }
     if (!rc_inject_guard(s->thread, s->task)) return NO;
     rc_exception_message exc;
     if (!rc_wait_exception(s->exPort, &exc, 10000)) return NO;
@@ -1109,6 +1142,8 @@ static BOOL rc_session_resume(rc_session *s)
     s->haveOriginal = YES;
     s->pending = exc;
     s->havePending = YES;
+    s->lastCheckinSec = CFAbsoluteTimeGetCurrent();
+    s->callsSinceCheckin = 0;
     NSLog(@"[rc] session: resumed (guard held), original pc=%#llx sp=%#llx",
           s->original.__pc, s->original.__sp);
     return YES;
@@ -1138,6 +1173,10 @@ static uint64_t rc_session_call_core(rc_session *s, uint64_t fn,
     uint64_t pc = rc_callable_address(fn);
     st.__pc = pc;
     st.__lr = RC_FAKE_LR;
+    if (!rc_thread_is_live(s->thread, s->task, s->tro, s->targetPid)) {
+        NSLog(@"[rc] call: abort — target thread/SpringBoard no longer live (pid=%d)", s->targetPid);
+        return 0;
+    }
     if (!rc_target_clear_in_mach_exception(s->thread)) {
         NSLog(@"[rc] call: cannot clear TH_IN_MACH_EXCEPTION; aborting call");
         return 0;
@@ -1152,6 +1191,15 @@ static uint64_t rc_session_call_core(rc_session *s, uint64_t fn,
     BOOL clean = ((exc2.threadState.__pc & 0xFFFFFFFFFFULL) == RC_FAKE_LR);
     NSLog(@"[rc] call: fn=%#llx ret=%#llx pc=%#llx%s", pc, ret,
           exc2.threadState.__pc, clean ? "" : " (unexpected fault)");
+    s->callsSinceCheckin++;
+    if (clean && (s->callsSinceCheckin >= 8 || (CFAbsoluteTimeGetCurrent() - s->lastCheckinSec) >= 18.0)) {
+        NSLog(@"[rc] auto-checkin after %d calls (%.1fs)", s->callsSinceCheckin, CFAbsoluteTimeGetCurrent() - s->lastCheckinSec);
+        rc_session_stop(s, 8000);
+        usleep(RC_PHASE_PAUSE_US);
+        if (!rc_session_resume(s)) {
+            NSLog(@"[rc] auto-checkin resume failed");
+        }
+    }
     return ret;
 }
 
@@ -1178,6 +1226,11 @@ static void rc_session_stop(rc_session *s, int timeoutMs)
     if (!s->havePending) {
         if (!rc_wait_exception(s->exPort, &s->pending, timeoutMs)) return;
         s->havePending = YES;
+    }
+    if (!rc_thread_is_live(s->thread, s->task, s->tro, s->targetPid)) {
+        NSLog(@"[rc] session: stop abort — target thread/SpringBoard no longer live (pid=%d)", s->targetPid);
+        s->havePending = NO;
+        return;
     }
     if (!rc_target_clear_in_mach_exception(s->thread)) {
         NSLog(@"[rc] session: cannot clear TH_IN_MACH_EXCEPTION; not restoring");
