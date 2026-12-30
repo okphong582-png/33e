@@ -19,7 +19,7 @@ HoangHa_FILES = main.m HHAppDelegate.m HHOverlay.m HHKernel.m HHCrash.m HHSceneD
     $(wildcard krw_src/third_party/libgrabkernel2/src/*.m) \
     $(wildcard krw_src/third_party/partial/src/*.m)
 HoangHa_FRAMEWORKS = UIKit Foundation AVFoundation AVKit CoreMedia CoreVideo QuartzCore CoreGraphics AudioToolbox IOSurface CoreText
-HoangHa_CFLAGS = -fobjc-arc -Wall -Wno-unused-function -Wno-unused-variable -Wno-deprecated-declarations \
+HoangHa_CFLAGS = -fobjc-arc -Wall -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-deprecated-declarations \
     -DMPO_EXCEPTION_PORT=0x100u \
     $(KRW_INC)
 HoangHa_LDFLAGS = -lcompression -lz
