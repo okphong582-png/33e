@@ -4,7 +4,7 @@ import os, shutil, subprocess, sys, zipfile, tempfile
 
 HH = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HH, ".theos", "obj", "debug", "HoangHa.app")
-VER = "v13"
+VER = "v23"
 
 
 def sign(app_dir, ent):

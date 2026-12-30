@@ -18,11 +18,11 @@ jobs:
       - name: Setup Theos and iOS toolchain
         uses: Randomblock1/theos-action@v1
 
-      - name: Build IPA with build_ipa.py
+      - name: Build IPA with Theos + package_v10.py
         run: |
-          echo "THEOS=$THEOS"
-          ls -la "$THEOS/sdks" || true
-          python3 build_ipa.py --ver v23 --no-source-zip
+          export PATH="$THEOS/bin:$PATH"
+          make clean all THEOS="$THEOS" TARGET=iphone:clang:latest:15.0
+          python3 package_v10.py
           ls -la *.ipa
 
       - name: Upload IPAs
@@ -30,8 +30,7 @@ jobs:
         with:
           name: HoangHa-ANE-v23-IPAs
           path: |
-            HoangHa-ANE-v23_full.ipa
-            HoangHa-ANE-v23_lite.ipa
+            *.ipa
 
       - name: Publish Release
         run: |
