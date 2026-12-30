@@ -242,7 +242,7 @@ static void *HHRenderLoop(void *arg)
         (__bridge NSString *)kIOSurfaceBytesPerElement: @4,
         (__bridge NSString *)kIOSurfaceBytesPerRow: @(width * 4),
         (__bridge NSString *)kIOSurfacePixelFormat: @0x42475241,  // 'BGRA'
-        (__bridge NSString *)kIOSurfaceIsGlobal: @YES,
+        @"IOSurfaceIsGlobal": @YES,
     };
     gSurface = IOSurfaceCreate((__bridge CFDictionaryRef)props);
     if (!gSurface) {
