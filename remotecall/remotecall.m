@@ -1123,6 +1123,7 @@ static BOOL rc_session_start(rc_session *s, uint64_t thread, uint64_t tro,
 // again.  This lets a watchdog-monitored main thread return to its run loop
 // and check in between batches of remote calls; without it, watchdogd kills
 // SpringBoard after 60 seconds without a checkin.
+static void rc_session_stop(rc_session *s, int timeoutMs);
 static BOOL rc_session_resume(rc_session *s)
 {
     if (!s->exPort || !s->thread || !s->task || s->havePending) return NO;
@@ -1195,7 +1196,7 @@ static uint64_t rc_session_call_core(rc_session *s, uint64_t fn,
     if (clean && (s->callsSinceCheckin >= 8 || (CFAbsoluteTimeGetCurrent() - s->lastCheckinSec) >= 18.0)) {
         NSLog(@"[rc] auto-checkin after %d calls (%.1fs)", s->callsSinceCheckin, CFAbsoluteTimeGetCurrent() - s->lastCheckinSec);
         rc_session_stop(s, 8000);
-        usleep(RC_PHASE_PAUSE_US);
+        usleep(250000);
         if (!rc_session_resume(s)) {
             NSLog(@"[rc] auto-checkin resume failed");
         }
