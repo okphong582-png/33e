@@ -75,7 +75,7 @@ make_ipa(os.path.join(HH, "entitlements-lite.plist"), lite, "lite")
 
 # source archive
 srcz = os.path.join(HH, f"HoangHa-ANE-{VER}-source.zip")
-skip = {".theos", "packages"}
+skip = {".theos", "packages", "theos", ".git"}
 if os.path.exists(srcz):
     os.remove(srcz)
 with zipfile.ZipFile(srcz, "w", zipfile.ZIP_DEFLATED) as z:
@@ -85,5 +85,7 @@ with zipfile.ZipFile(srcz, "w", zipfile.ZIP_DEFLATED) as z:
             if f.endswith(".ipa") or f.endswith(".zip"):
                 continue
             p = os.path.join(root, f)
+            if os.path.islink(p) or not os.path.isfile(p):
+                continue
             z.write(p, os.path.relpath(p, HH))
 print("source zip:", os.path.getsize(srcz))
