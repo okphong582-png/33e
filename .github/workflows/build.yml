@@ -18,6 +18,22 @@ jobs:
       - name: Setup Theos and iOS toolchain
         uses: Randomblock1/theos-action@v1
 
+      - name: Ensure ldid is installed
+        run: |
+          if ! command -v ldid >/dev/null 2>&1; then
+            FOUND=$(find "$THEOS" -name ldid -type f 2>/dev/null | head -1)
+            if [ -n "$FOUND" ]; then
+              sudo cp "$FOUND" /usr/local/bin/ldid
+              sudo chmod +x /usr/local/bin/ldid
+            else
+              sudo apt-get update && sudo apt-get install -y ldid || (
+                git clone --depth 1 https://github.com/ProcursusTeam/ldid.git /tmp/ldid &&
+                make -C /tmp/ldid INSTALLPREFIX=/usr/local install
+              )
+            fi
+          fi
+          which ldid
+
       - name: Build IPA
         id: build
         run: |
