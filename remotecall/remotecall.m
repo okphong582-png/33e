@@ -996,6 +996,7 @@ typedef struct {
     pid_t targetPid;
     double lastCheckinSec;
     int callsSinceCheckin;
+    BOOL dead;
     rc_thread_state64 original;   // state to restore
     BOOL haveOriginal;
     // The exception whose reply we are holding.  Keeping the fault pending
@@ -1126,14 +1127,21 @@ static BOOL rc_session_start(rc_session *s, uint64_t thread, uint64_t tro,
 static void rc_session_stop(rc_session *s, int timeoutMs);
 static BOOL rc_session_resume(rc_session *s)
 {
-    if (!s->exPort || !s->thread || !s->task || s->havePending) return NO;
+    if (s->dead || !s->exPort || !s->thread || !s->task || s->havePending) return NO;
     if (!rc_thread_is_live(s->thread, s->task, s->tro, s->targetPid)) {
         NSLog(@"[rc] session: resume abort — target thread/SpringBoard no longer live (pid=%d)", s->targetPid);
+        s->dead = YES;
         return NO;
     }
-    if (!rc_inject_guard(s->thread, s->task)) return NO;
+    if (!rc_inject_guard(s->thread, s->task)) {
+        s->dead = YES;
+        return NO;
+    }
     rc_exception_message exc;
-    if (!rc_wait_exception(s->exPort, &exc, 10000)) return NO;
+    if (!rc_wait_exception(s->exPort, &exc, 10000)) {
+        s->dead = YES;
+        return NO;
+    }
     if (exc.exception != RC_EXC_GUARD_TYPE) {
         NSLog(@"[rc] session: resume unexpected exception %u", exc.exception);
         rc_reply(&exc, &exc.threadState);
@@ -1162,8 +1170,12 @@ static uint64_t rc_session_call_core(rc_session *s, uint64_t fn,
                                      const uint64_t *data19, int ndata,
                                      int timeoutMs)
 {
+    if (s->dead) return 0;
     if (!s->havePending) {
-        if (!rc_wait_exception(s->exPort, &s->pending, timeoutMs)) return 0;
+        if (!rc_wait_exception(s->exPort, &s->pending, timeoutMs)) {
+            s->dead = YES;
+            return 0;
+        }
         s->havePending = YES;
     }
     rc_exception_message exc = s->pending;
@@ -1176,16 +1188,21 @@ static uint64_t rc_session_call_core(rc_session *s, uint64_t fn,
     st.__lr = RC_FAKE_LR;
     if (!rc_thread_is_live(s->thread, s->task, s->tro, s->targetPid)) {
         NSLog(@"[rc] call: abort — target thread/SpringBoard no longer live (pid=%d)", s->targetPid);
+        s->dead = YES;
         return 0;
     }
     if (!rc_target_clear_in_mach_exception(s->thread)) {
         NSLog(@"[rc] call: cannot clear TH_IN_MACH_EXCEPTION; aborting call");
+        s->dead = YES;
         return 0;
     }
     rc_reply(&exc, &st);
 
     rc_exception_message exc2;
-    if (!rc_wait_exception(s->exPort, &exc2, timeoutMs)) return 0;
+    if (!rc_wait_exception(s->exPort, &exc2, timeoutMs)) {
+        s->dead = YES;
+        return 0;
+    }
     s->pending = exc2;
     s->havePending = YES;
     uint64_t ret = exc2.threadState.__x[0];
@@ -1193,12 +1210,13 @@ static uint64_t rc_session_call_core(rc_session *s, uint64_t fn,
     NSLog(@"[rc] call: fn=%#llx ret=%#llx pc=%#llx%s", pc, ret,
           exc2.threadState.__pc, clean ? "" : " (unexpected fault)");
     s->callsSinceCheckin++;
-    if (clean && (s->callsSinceCheckin >= 8 || (CFAbsoluteTimeGetCurrent() - s->lastCheckinSec) >= 18.0)) {
+    if (clean && (s->callsSinceCheckin >= 6 || (CFAbsoluteTimeGetCurrent() - s->lastCheckinSec) >= 15.0)) {
         NSLog(@"[rc] auto-checkin after %d calls (%.1fs)", s->callsSinceCheckin, CFAbsoluteTimeGetCurrent() - s->lastCheckinSec);
         rc_session_stop(s, 8000);
         usleep(250000);
         if (!rc_session_resume(s)) {
             NSLog(@"[rc] auto-checkin resume failed");
+            s->dead = YES;
         }
     }
     return ret;
@@ -1414,46 +1432,50 @@ int rc_run(void (^progress)(NSInteger stage))
     }
     if (progress) progress(1);
 
-    // ---- phase 1: scratch buffer, planted strings, overlay window ----
-    uint64_t buf = rc_session_call(&s, mallocFn, (uint64_t[]){0x400}, 1, 8000);
-    NSLog(@"[rc] demo: remote buf=%#llx", buf);
-    if (!buf) goto out;
-    rc_session_call(&s, memsetFn, (uint64_t[]){buf, 0, 0x400}, 3, 8000);
-    for (int i = 0; i < spills; i++) {
-        uint64_t data[10] = {0};
-        size_t chunk = len - (size_t)i * RC_SPILL_BYTES;
-        if (chunk > RC_SPILL_BYTES) chunk = RC_SPILL_BYTES;
-        memcpy(data, table + (size_t)i * RC_SPILL_BYTES, chunk);
-        rc_session_call_data(&s, setjmpFn,
-            (uint64_t[]){buf + (uint64_t)i * RC_SPILL_STRIDE}, 1, data, 10,
-            8000);
+    // ---- phase 1: scratch buffer (only when IOSurface is absent), overlay window ----
+    uint64_t buf = 0;
+    if (g_rcSurfaceID == 0) {
+        buf = rc_session_call(&s, mallocFn, (uint64_t[]){0x400}, 1, 8000);
+        NSLog(@"[rc] demo: remote buf=%#llx", buf);
+        if (!buf || s.dead) goto out;
+        rc_session_call(&s, memsetFn, (uint64_t[]){buf, 0, 0x400}, 3, 8000);
+        for (int i = 0; i < spills; i++) {
+            uint64_t data[10] = {0};
+            size_t chunk = len - (size_t)i * RC_SPILL_BYTES;
+            if (chunk > RC_SPILL_BYTES) chunk = RC_SPILL_BYTES;
+            memcpy(data, table + (size_t)i * RC_SPILL_BYTES, chunk);
+            rc_session_call_data(&s, setjmpFn,
+                (uint64_t[]){buf + (uint64_t)i * RC_SPILL_STRIDE}, 1, data, 10,
+                8000);
+            if (s.dead) goto out;
+        }
     }
 
     uint64_t app = rc_msg(&s, appCls, "sharedApplication", 0, 0, 0, 0, 0);
-    uint64_t wins = rc_msg(&s, app, "windows", 0, 0, 0, 0, 0);
+    uint64_t wins = app ? rc_msg(&s, app, "windows", 0, 0, 0, 0, 0) : 0;
+    if (s.dead || !wins) goto out;
 
     // ---- phase 0: remove overlay windows left behind by earlier runs ----
-    // A level-1000 opaque window stays on the SpringBoard screen after this
-    // process dies, and previously the only way to get rid of it was a
-    // respring/reboot.  Clear stale ones before installing a fresh window.
     {
         uint64_t statusBarCls = rc_nsclass("UIStatusBarWindow");
         uint64_t winCount = rc_msg(&s, wins, "count", 0, 0, 0, 0, 0);
         NSLog(@"[rc] cleanup: springboard windows=%llu", winCount);
-        for (uint64_t i = 0; i < winCount && i < 16; i++) {
+        for (uint64_t i = 0; i < winCount && i < 8; i++) {
+            if (s.dead) goto out;
             uint64_t w = rc_msg(&s, wins, "objectAtIndex:", 1, i, 0, 0, 0);
-            if (!w) continue;
+            if (!w || s.dead) continue;
             if (statusBarCls &&
                 rc_msg(&s, w, "isKindOfClass:", 1, statusBarCls, 0, 0, 0))
                 continue;
-            uint64_t lvl = rc_msg(&s, w, "windowLevel", 0, 0, 0, 0, 0);
             uint64_t tag = rc_msg(&s, w, "tag", 0, 0, 0, 0, 0);
-            if (tag != 0x48480001ULL && lvl < 1000) continue;
+            if (tag != 0x48480001ULL) {
+                uint64_t lvl = rc_msg(&s, w, "windowLevel", 0, 0, 0, 0, 0);
+                if (lvl < 1000) continue;
+            }
             rc_msg(&s, w, "setHidden:", 1, 1, 0, 0, 0);
             rc_msg(&s, w, "setUserInteractionEnabled:", 1, 0, 0, 0, 0);
             rc_msg(&s, w, "removeFromSuperview", 0, 0, 0, 0, 0);
-            NSLog(@"[rc] cleanup: removed stale overlay window tag=%llu level=%llu",
-                  tag, lvl);
+            NSLog(@"[rc] cleanup: removed stale overlay window tag=%llu", tag);
         }
         wins = rc_msg(&s, app, "windows", 0, 0, 0, 0, 0);
     }
@@ -1462,16 +1484,12 @@ int rc_run(void (^progress)(NSInteger stage))
     uint64_t scene = host ? rc_msg(&s, host, "windowScene", 0, 0, 0, 0, 0) : 0;
     NSLog(@"[rc] demo: app=%#llx windows=%#llx host=%#llx scene=%#llx", app,
           wins, host, scene);
-    if (!scene) goto out;
+    if (!scene || s.dead) goto out;
     if (progress) progress(3);
     uint64_t win = rc_msg(&s, winCls, "alloc", 0, 0, 0, 0, 0);
     win = rc_msg(&s, win, "initWithWindowScene:", 1, scene, 0, 0, 0);
-    if (!win) goto out;
-    rc_session_call(&s, difftimeFn, (uint64_t[]){1000000, 0}, 2, 8000);
+    if (!win || s.dead) goto out;
     rc_msg(&s, win, "setWindowLevel:", 1, 1000, 0, 0, 0);
-    // Tag it so a later run can recognise and remove it, and make the window
-    // see-through: an opaque UIWindow paints black over the whole screen and
-    // hides the game (that was the big "hoang ha" block).
     rc_msg(&s, win, "setTag:", 1, 0x48480001ULL, 0, 0, 0);
     rc_msg(&s, win, "setOpaque:", 1, 0, 0, 0, 0);
     rc_msg(&s, win, "setUserInteractionEnabled:", 1, 0, 0, 0, 0);
@@ -1482,6 +1500,7 @@ int rc_run(void (^progress)(NSInteger stage))
         if (clearColor)
             rc_msg(&s, win, "setBackgroundColor:", 1, clearColor, 0, 0, 0);
     }
+    if (s.dead) goto out;
     NSLog(@"[rc] demo: phase 1 done, restoring for run-loop checkin");
     rc_session_stop(&s, 8000);
     usleep(RC_PHASE_PAUSE_US);
@@ -1494,9 +1513,7 @@ int rc_run(void (^progress)(NSInteger stage))
         uint64_t surfRef = iosurfLookupFn ?
             rc_session_call(&s, iosurfLookupFn, (uint64_t[]){ (uint64_t)g_rcSurfaceID }, 1, 8000) : 0;
         uint64_t winLayer = surfRef ? rc_msg(&s, win, "layer", 0, 0, 0, 0, 0) : 0;
-        if (winLayer && surfRef) {
-            rc_msg(&s, win, "setUserInteractionEnabled:", 1, 0, 0, 0, 0);
-            rc_msg(&s, win, "setOpaque:", 1, 0, 0, 0, 0);
+        if (winLayer && surfRef && !s.dead) {
             rc_msg(&s, winLayer, "setOpaque:", 1, 0, 0, 0, 0);
             rc_msg(&s, winLayer, "setContents:", 1, surfRef, 0, 0, 0);
             rc_msg(&s, win, "setHidden:", 1, 0, 0, 0, 0);
@@ -1507,8 +1524,9 @@ int rc_run(void (^progress)(NSInteger stage))
             if (progress) progress(4);
             goto out;
         }
-        NSLog(@"[rc] surface attach fallback id=%u lookup=%#llx surf=%#llx winLayer=%#llx",
-              g_rcSurfaceID, iosurfLookupFn, surfRef, winLayer);
+        NSLog(@"[rc] surface attach failed id=%u lookup=%#llx surf=%#llx winLayer=%#llx dead=%d",
+              g_rcSurfaceID, iosurfLookupFn, surfRef, winLayer, s.dead);
+        goto out;
     }
 
     // ---- phase 2: image view ----
