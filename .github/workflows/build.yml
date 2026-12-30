@@ -18,24 +18,42 @@ jobs:
       - name: Setup Theos and iOS toolchain
         uses: Randomblock1/theos-action@v1
 
-      - name: Build IPA with Theos + package_v10.py
+      - name: Build IPA
+        id: build
         run: |
+          set -o pipefail
           export PATH="$THEOS/bin:$PATH"
-          make clean all THEOS="$THEOS" TARGET=iphone:clang:latest:15.0
-          python3 package_v10.py
-          ls -la *.ipa
+          {
+            echo "THEOS=$THEOS"
+            ls -la "$THEOS/sdks" || true
+            ls -la "$THEOS/toolchain/linux/iphone/bin" || true
+            which ldid || true
+            make clean all THEOS="$THEOS" TARGET=iphone:clang:latest:15.0
+            echo "=== .theos/obj ==="
+            find .theos/obj -maxdepth 3 || true
+            python3 package_v10.py
+            ls -la *.ipa
+          } 2>&1 | tee build.log
 
       - name: Upload IPAs
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: HoangHa-ANE-v23-IPAs
           path: |
             *.ipa
 
-      - name: Publish Release
+      - name: Publish Release or Build Log
+        if: always()
         run: |
           TAG="hoangha-v23"
-          gh release upload "$TAG" HoangHa-ANE-v23_full.ipa HoangHa-ANE-v23_lite.ipa --clobber --repo "$GITHUB_REPOSITORY" 2>/dev/null || \
-          gh release create "$TAG" HoangHa-ANE-v23_full.ipa HoangHa-ANE-v23_lite.ipa --title "HoangHa ANE v23" --notes "Built on ubuntu-latest (${GITHUB_SHA::7})" --repo "$GITHUB_REPOSITORY"
+          FILES=""
+          for f in HoangHa-ANE-v23_full.ipa HoangHa-ANE-v23_lite.ipa build.log; do
+            if [ -f "$f" ]; then FILES="$FILES $f"; fi
+          done
+          if [ -n "$FILES" ]; then
+            gh release upload "$TAG" $FILES --clobber --repo "$GITHUB_REPOSITORY" 2>/dev/null || \
+            gh release create "$TAG" $FILES --title "HoangHa ANE v23" --notes "Built on ubuntu-latest (${GITHUB_SHA::7})" --repo "$GITHUB_REPOSITORY"
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
