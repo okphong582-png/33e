@@ -1,0 +1,39 @@
+name: Build HoangHa v23 IPA
+
+on:
+  push:
+    branches: [ 'hoangha-v23' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ldid
+        run: brew install ldid
+
+      - name: Build IPA with build_ipa.py
+        run: |
+          python3 build_ipa.py --ver v23 --no-source-zip
+          ls -la *.ipa
+
+      - name: Upload IPAs
+        uses: actions/upload-artifact@v4
+        with:
+          name: HoangHa-ANE-v23-IPAs
+          path: |
+            HoangHa-ANE-v23_full.ipa
+            HoangHa-ANE-v23_lite.ipa
+
+      - name: Publish Release
+        run: |
+          TAG="hoangha-v23"
+          gh release upload "$TAG" HoangHa-ANE-v23_full.ipa HoangHa-ANE-v23_lite.ipa --clobber --repo "$GITHUB_REPOSITORY" 2>/dev/null || \
+          gh release create "$TAG" HoangHa-ANE-v23_full.ipa HoangHa-ANE-v23_lite.ipa --title "HoangHa ANE v23" --notes "Built on macos-14 (${GITHUB_SHA::7})" --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
