@@ -1495,7 +1495,7 @@ int rc_run(void (^progress)(NSInteger stage))
     rc_msg(&s, win, "setTag:", 1, 0x48480001ULL, 0, 0, 0);
     rc_msg(&s, win, "setOpaque:", 1, 0, 0, 0, 0);
     rc_msg(&s, win, "setUserInteractionEnabled:", 1, 0, 0, 0, 0);
-    if (g_rcSurfaceID == 0) {
+    if (g_rcSurfaceID == 0 || true) {
         uint64_t colorCls = rc_nsclass("UIColor");
         uint64_t clearColor = colorCls ?
             rc_msg(&s, colorCls, "clearColor", 0, 0, 0, 0, 0) : 0;
@@ -1522,9 +1522,9 @@ int rc_run(void (^progress)(NSInteger stage))
             if (progress) progress(4);
             goto out;
         }
-        NSLog(@"[rc] surface attach failed id=%u lookup=%#llx surf=%#llx winLayer=%#llx dead=%d",
+        NSLog(@"[rc] surface attach failed id=%u lookup=%#llx surf=%#llx winLayer=%#llx dead=%d; falling back to image view",
               g_rcSurfaceID, iosurfLookupFn, surfRef, winLayer, s.dead);
-        goto out;
+        if (s.dead) goto out;
     }
 
     // ---- phase 2: image view ----

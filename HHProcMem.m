@@ -265,6 +265,15 @@ static void probeNameAndPID(const unsigned char *buf, size_t len,
                             NSInteger *outNameOff, NSInteger *outPidOff)
 {
     *outName = nil; *outPid = nil; *outNameOff = -1; *outPidOff = -1;
+    NSArray<NSString *> *directNames = @[@"FreeFireVN", @"GarenaFreeFire", @"FreeFireMAX", @"FreeFireMax", @"FreeFire", @"freefireth", @"SpringBoard"];
+    for (NSString *name in directNames) {
+        NSData *needle = [name dataUsingEncoding:NSUTF8StringEncoding];
+        const unsigned char *hit = memmem(buf, len, needle.bytes, needle.length);
+        if (!hit) continue;
+        *outName = name;
+        *outNameOff = (NSInteger)(hit - buf);
+        return;
+    }
     for (NSString *name in nameToPid) {
         NSData *needle = [name dataUsingEncoding:NSUTF8StringEncoding];
         if (needle.length < 4 || needle.length > len) continue;

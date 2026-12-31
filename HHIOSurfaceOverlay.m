@@ -163,11 +163,19 @@ static void *HHReaderLoop(void *arg)
     (void)arg;
     int failCount = 0;
     const int kMaxConsecutiveFails = 10;
+    CFAbsoluteTime nextAttachAt = 0;
     while (gRun) {
         @autoreleasepool {
             @try {
                 if (gEspEnabled) {
                     NSDictionary *info = [HHGameOffsets lastGameInfo];
+                    if (!info) {
+                        CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+                        if (now >= nextAttachAt) {
+                            nextAttachAt = now + 1.5;
+                            info = [HHGameOffsets attachToGame];
+                        }
+                    }
                     if (info) {
                         int writeIdx = 1 - gSnapIdx;
                         int cnt = 0;
