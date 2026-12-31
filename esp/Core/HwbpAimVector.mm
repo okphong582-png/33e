@@ -1,6 +1,7 @@
 #include "HwbpAimVector.h"
 #include "GameOffsets.h"
 #include "GameLogic.h"
+#include "Quaternion.h"
 #include "../drawing_view/offset.h"
 #include <QuartzCore/QuartzCore.h>
 #include <mach/mach.h>
@@ -28,15 +29,10 @@ extern "C" kern_return_t mach_vm_write(vm_map_t target_task,
 #if defined(__aarch64__) || defined(__arm64__)
 namespace {
 
-constexpr uint64_t kHandlerMethodRva  = GameOffsets::Rva(0x5C59B94); // MMEKAHLMNPB::AILMANIELEA
-constexpr uint64_t kModifierMethodRva = GameOffsets::Rva(0x5C5D36C); // OIMHMHBKIHL::MJGFIIOFACL
-constexpr uint64_t kHandlerWeaponOff  = 0x10;
-constexpr uint64_t kHandlerInfoOff    = 0x28;
-constexpr uint64_t kWeaponOwnerOff    = 0x60;
-constexpr uint64_t kInfoDirOff        = 0x40;
-constexpr uint64_t kInfoOriginOff     = 0x4C;
-constexpr uint64_t kBcrEnable4B       = 0x1E5ULL; // E=1, PMC=0b11 (user), BAS=0b1111 (4-byte)
-constexpr double   kSnapHoldSec       = 0.14;
+constexpr uint64_t kPlayerOnUpdateRva   = GameOffsets::Rva(0x5660700); // COW.GamePlay.Player$$OnUpdate
+constexpr uint64_t kPlayerPostUpdateRva = GameOffsets::Rva(0x569C1E4); // COW.GamePlay.Player$$PostUpdate
+constexpr uint64_t kBcrEnable4B         = 0x1E5ULL; // E=1, PMC=0b11 (user), BAS=0b1111 (4-byte)
+constexpr double   kSnapHoldSec         = 0.14;
 
 struct HwbpSnap {
     bool active = false;
@@ -84,10 +80,6 @@ uint64_t gBvr0 = 0;
 uint64_t gBvr1 = 0;
 double gNextArmCheck = 0.0;
 
-Vector3 gActiveDir{};
-bool gActiveDirValid = false;
-uint32_t gHeadPhase = 35;
-
 bool ReadMem(uint64_t addr, void *buf, size_t sz) {
     if (!isVaildPtr(addr) || !buf || !sz) return false;
 #ifdef MIZZE_KERNEL_BACKEND
@@ -112,15 +104,6 @@ bool WriteMem(uint64_t addr, const void *buf, size_t sz) {
 
 inline bool FiniteVec(const Vector3 &v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
-
-bool ComputeNormalizedDir(const Vector3 &from, const Vector3 &to, Vector3 &out) {
-    Vector3 d{to.x - from.x, to.y - from.y, to.z - from.z};
-    float len2 = d.x * d.x + d.y * d.y + d.z * d.z;
-    if (!std::isfinite(len2) || len2 < 1e-6f) return false;
-    float inv = 1.0f / std::sqrt(len2);
-    out = {d.x * inv, d.y * inv, d.z * inv};
-    return FiniteVec(out);
 }
 
 void ApplyDebugStateToTaskAndThreads(mach_port_t task, uint64_t bvr0, uint64_t bvr1, bool arm) {
@@ -186,34 +169,27 @@ void HandleBreakpoint(mach_port_t thr) {
         const bool valid = gEnabled.load() && snap.active && snap.target != 0 &&
                            snap.updated > 0.0 && (now - snap.updated) <= kSnapHoldSec;
 
-        if (pc == bvr0 && valid) {
-            const uint64_t handler = ts.__x[0];
-            uint64_t weapon = 0, owner = 0, info = 0;
-            if (ReadMem(handler + kHandlerWeaponOff, &weapon, sizeof(weapon)) &&
-                ReadMem(weapon + kWeaponOwnerOff, &owner, sizeof(owner)) &&
-                owner == snap.local &&
-                ReadMem(handler + kHandlerInfoOff, &info, sizeof(info)) &&
-                isVaildPtr(info)) {
-                Vector3 origin = snap.myLoc;
-                Vector3 candOrigin{};
-                if (ReadMem(info + kInfoOriginOff, &candOrigin, sizeof(candOrigin)) && FiniteVec(candOrigin)) {
-                    origin = candOrigin;
-                }
-                const bool useHead = (gHeadPhase < snap.headPercent);
-                gHeadPhase = (gHeadPhase + 37u) % 100u;
-                const Vector3 aimPt = useHead ? snap.head : snap.body;
-                Vector3 dir{};
-                if (ComputeNormalizedDir(origin, aimPt, dir)) {
-                    WriteMem(info + kInfoDirOff, &dir, sizeof(dir));
-                    gActiveDir = dir;
-                    gActiveDirValid = true;
+        if (valid && ts.__x[0] == snap.local) {
+            const Vector3 aimPt = (snap.headPercent >= 50) ? snap.head : snap.body;
+            const Vector3 dir = aimPt - snap.myLoc;
+            if (Vector3::SqrMagnitude(dir) > 0.0001f) {
+                const Quaternion targetRot = Quaternion::Normalized(
+                    Quaternion::LookRotation(dir, Vector3::Up()));
+                if (std::isfinite(targetRot.x) && std::isfinite(targetRot.y) &&
+                    std::isfinite(targetRot.z) && std::isfinite(targetRot.w)) {
+                    Quaternion curRot{};
+                    Quaternion outRot = targetRot;
+                    if (ReadMem(snap.local + kAimRotation, &curRot, sizeof(curRot))) {
+                        const float n = Quaternion::Norm(curRot);
+                        if (std::isfinite(n) && n > 0.0001f && n < 10000.0f) {
+                            curRot = Quaternion::Normalized(curRot);
+                            outRot = Quaternion::RotateTowards(curRot, targetRot, 0.35f);
+                        }
+                    }
+                    WriteMem(snap.local + kAimRotation, &outRot, sizeof(outRot));
+                    WriteMem(snap.local + kAimRotationAux, &outRot, sizeof(outRot));
                     gHits.fetch_add(1);
                 }
-            }
-        } else if (pc == bvr1 && valid && gActiveDirValid) {
-            const uint64_t dirPtr = ts.__x[1];
-            if (isVaildPtr(dirPtr)) {
-                WriteMem(dirPtr, &gActiveDir, sizeof(gActiveDir));
             }
         }
 
@@ -312,8 +288,8 @@ bool EnsureHwbpAttached(uint64_t moduleBase) {
         }
     }
 
-    const uint64_t newBvr0 = moduleBase + kHandlerMethodRva;
-    const uint64_t newBvr1 = moduleBase + kModifierMethodRva;
+    const uint64_t newBvr0 = moduleBase + kPlayerOnUpdateRva;
+    const uint64_t newBvr1 = moduleBase + kPlayerPostUpdateRva;
     const double now = CACurrentMediaTime();
     if (!gArmed.load() || gBvr0 != newBvr0 || gBvr1 != newBvr1 || now >= gNextArmCheck) {
         gBvr0 = newBvr0;
@@ -332,7 +308,6 @@ bool EnsureHwbpAttached(uint64_t moduleBase) {
 void HwbpAimVectorSetEnabled(bool enabled) {
     const bool prev = gEnabled.exchange(enabled);
     if (!enabled && prev) {
-        gActiveDirValid = false;
         if (gArmed.load() && gTargetTask != MACH_PORT_NULL) {
             ApplyDebugStateToTaskAndThreads(gTargetTask, 0, 0, false);
             gArmed.store(false);
@@ -344,7 +319,6 @@ void HwbpAimVectorClearTarget(void) {
     std::lock_guard<std::mutex> lock(gSnapMtx);
     gSnap.active = false;
     gSnap.target = 0;
-    gActiveDirValid = false;
 }
 
 int HwbpAimVectorUpdate(uint64_t moduleBase, uint64_t match, uint64_t local,
@@ -364,7 +338,7 @@ int HwbpAimVectorUpdate(uint64_t moduleBase, uint64_t match, uint64_t local,
     gSnap.head = head;
     gSnap.body = body;
     gSnap.headPercent = headPercent > 100 ? 100 : headPercent;
-    gSnap.active = (target != 0 && FiniteVec(head));
+    gSnap.active = (target != 0 && FiniteVec(head) && FiniteVec(myLoc));
     gSnap.updated = CACurrentMediaTime();
     return gSnap.active ? 8 : 5;
 }

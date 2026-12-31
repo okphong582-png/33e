@@ -156,13 +156,13 @@ void ESPSyncFromPrefs(void) {
     gAutoFire = autoFire;
     isAimNeck = !gAutoFire && type == AimModePolicy::Type::Neck;
     const bool hwbpAimVector = ESPPrefsBool(@"AimVectorHWBP", NO);
-    const bool silentEnabled = gAutoFire || hwbpAimVector || (type == AimModePolicy::Type::Silent && ESPPrefsBool(@"SilentAim", NO));
+    const bool silentEnabled = gAutoFire || (!hwbpAimVector && type == AimModePolicy::Type::Silent && ESPPrefsBool(@"SilentAim", NO));
     if (silentEnabled != isSilentAim) {
         gAimLockTarget = 0;
         gAimSmoothedValid = false;
     }
     if (!hwbpAimVector) HwbpAimVectorSetEnabled(false);
-    SilentAimSetEnabled(silentEnabled && !hwbpAimVector);
+    SilentAimSetEnabled(silentEnabled);
     isSilentAim = silentEnabled;
     gAutoSwap = false;
     gTargetLine = ESPPrefsBool(@"AimTargetLine", YES);
@@ -986,8 +986,9 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
     const auto silentConfig = SilentAimPolicy::Resolve(stats.scoping, silentAutoConfig, silentFovPercent, silentMaxDistance);
     activeSilentFov = silentConfig.fov;
     const float activeSilentDistance = silentConfig.distance;
-    const bool triggerActive = gAimType != AimModePolicy::Type::Silent && !get_IsKnockedDown(local) &&
-        AimModePolicy::Triggered(gAimActivation, stats.firing, stats.scoping);
+    const bool hwbpAimVectorActive = ESPPrefsBool(@"AimVectorHWBP", NO);
+    const bool triggerActive = (hwbpAimVectorActive || gAimType != AimModePolicy::Type::Silent) && !get_IsKnockedDown(local) &&
+        (hwbpAimVectorActive ? (stats.firing || stats.scoping) : AimModePolicy::Triggered(gAimActivation, stats.firing, stats.scoping));
     stats.aimState = triggerActive ? 2 : 1;
 
     const bool sameLocal = sameMatch && (local == gAimLocalPlayer);
@@ -1110,19 +1111,10 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
         }
     }
     if (isSilentAim) {
-        const bool hwbpAimVector = ESPPrefsBool(@"AimVectorHWBP", NO);
-        if (hwbpAimVector) {
-            SilentAimSetEnabled(false);
-            stats.aimState = HwbpAimVectorUpdate(Moudule_Base, match, local,
-                get_IsKnockedDown(local) ? 0 : silentSelection.target,
-                myLoc, targetHead, targetBody, silentHeadPercent);
-        } else {
-            HwbpAimVectorSetEnabled(false);
-            SilentAimSetEnabled(true);
-            stats.aimState = SilentAimUpdate(Moudule_Base, match, local,
-                get_IsKnockedDown(local) ? 0 : silentSelection.target, targetHead, targetBody,
-                silentHeadPercent, stats.scoping);
-        }
+        SilentAimSetEnabled(true);
+        stats.aimState = SilentAimUpdate(Moudule_Base, match, local,
+            get_IsKnockedDown(local) ? 0 : silentSelection.target, targetHead, targetBody,
+            silentHeadPercent, stats.scoping);
         if (gAutoFire)
             stats.autoFireState = AutoFireUpdate(Moudule_Base, match, local,
                 stats.aimState == 8 ? silentSelection.target : 0,
@@ -1144,6 +1136,13 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
         if (getAimVisibility(finalTarget) &&
             get_CurHP(finalTarget) > 0 && !get_IsKnockedDown(finalTarget) &&
             get_CurHP(local) > 0 && !get_IsKnockedDown(local)) {
+            if (hwbpAimVectorActive) {
+                const Vector3 finalNeck = AimPoint::Neck(finalHead, getPositionExt(getHip(finalTarget)));
+                stats.aimState = HwbpAimVectorUpdate(Moudule_Base, match, local, finalTarget,
+                    myLoc, finalHead, finalNeck, silentHeadPercent);
+                gAimLockTarget = finalTarget;
+                gAimLockedHead = finalHead;
+            } else {
             const Vector3 direction = finalHead - myLoc;
             if (Vector3::SqrMagnitude(direction) > 0.0001f) {
                 const Quaternion targetRot = Quaternion::Normalized(
@@ -1169,8 +1168,10 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
                     }
                 }
             }
+            }
         }
     } else {
+        if (hwbpAimVectorActive) HwbpAimVectorClearTarget();
         gAimSmoothedValid = false;
     }
 
