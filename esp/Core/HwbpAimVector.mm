@@ -4,8 +4,17 @@
 #include "../drawing_view/offset.h"
 #include <QuartzCore/QuartzCore.h>
 #include <mach/mach.h>
-#include <mach/mach_vm.h>
 #include <mach/arm/thread_status.h>
+
+extern "C" kern_return_t mach_vm_read_overwrite(vm_map_t target_task,
+                                                mach_vm_address_t address,
+                                                mach_vm_size_t size,
+                                                mach_vm_address_t data,
+                                                mach_vm_size_t *outsize);
+extern "C" kern_return_t mach_vm_write(vm_map_t target_task,
+                                       mach_vm_address_t address,
+                                       vm_offset_t data,
+                                       mach_msg_type_number_t dataCnt);
 #include <pthread.h>
 #include <atomic>
 #include <cmath>
