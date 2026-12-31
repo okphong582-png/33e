@@ -38,17 +38,18 @@ jobs:
           make clean package THEOS="$THEOS" FINALPACKAGE=1 FOR_RELEASE=1 2>&1 | tee build.log
           ls -la packages/
 
+      - name: Upload Artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FFVN-MON-tipa
+          path: packages/FFVN-MON.tipa
+
       - name: Publish Release
         if: always()
         run: |
           TAG="lemonade-hwbp"
-          FILES=""
-          for f in packages/*.tipa build.log; do
-            if [ -f "$f" ]; then FILES="$FILES $f"; fi
-          done
-          if [ -n "$FILES" ]; then
-            gh release upload "$TAG" $FILES --clobber --repo "$GITHUB_REPOSITORY" 2>/dev/null || \
-            gh release create "$TAG" $FILES --title "Lemonade HWBP Aim Vector" --notes "Built on ubuntu-latest (${GITHUB_SHA::7})" --repo "$GITHUB_REPOSITORY"
-          fi
+          gh release upload "$TAG" packages/FFVN-MON.tipa build.log --clobber --repo "$GITHUB_REPOSITORY" || \
+          gh release create "$TAG" packages/FFVN-MON.tipa build.log --title "Lemonade HWBP Aim Vector" --notes "Built on ubuntu-latest (${GITHUB_SHA::7})" --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
