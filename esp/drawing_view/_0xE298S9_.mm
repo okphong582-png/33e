@@ -1110,6 +1110,7 @@ static void RecordKernelAimFrame(const ESPFrameStats &stats, bool selected) {
         }
     }
     if (isSilentAim) {
+        const bool hwbpAimVector = ESPPrefsBool(@"AimVectorHWBP", NO);
         if (hwbpAimVector) {
             SilentAimSetEnabled(false);
             stats.aimState = HwbpAimVectorUpdate(Moudule_Base, match, local,
