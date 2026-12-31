@@ -348,7 +348,7 @@ static inline UIColor *FHeaderBg() { return [UIColor colorWithRed:0.96 green:0.9
 
     CGFloat ay = 0;
     ay = [self addToggleRowInView:aimContainer title:@"Bật Silent Aim" key:@"AimEnabled" fallback:NO y:ay width:w rowH:rowH isSilent:YES isLast:NO];
-    ay = [self addToggleRowInView:aimContainer title:@"Aim Vector (HWBP)" key:@"AimVectorHWBP" fallback:NO y:ay width:w rowH:rowH isSilent:NO isLast:NO];
+    ay = [self addToggleRowInView:aimContainer title:@"Aim Vector (Safe)" key:@"AimVectorHWBP" fallback:NO y:ay width:w rowH:rowH isSilent:NO isLast:NO];
     ay = [self addToggleRowInView:aimContainer title:@"Vòng FOV" key:@"ShowFov" fallback:YES y:ay width:w rowH:rowH isSilent:NO isLast:NO];
 
     // Đặt slider vào aimContainer để gắn kết chặt chẽ với cụm Silent Aim & Vòng FOV
