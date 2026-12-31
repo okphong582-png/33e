@@ -1,0 +1,54 @@
+name: Build Lemonade HWBP TIPA
+
+on:
+  push:
+    branches: [ 'lemonade-hwbp' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Theos and iOS toolchain
+        uses: Randomblock1/theos-action@v1
+
+      - name: Ensure ldid is installed
+        run: |
+          if ! command -v ldid >/dev/null 2>&1; then
+            FOUND=$(find "$THEOS" -name ldid -type f 2>/dev/null | head -1)
+            if [ -n "$FOUND" ]; then
+              sudo cp "$FOUND" /usr/local/bin/ldid
+              sudo chmod +x /usr/local/bin/ldid
+            else
+              sudo apt-get update && sudo apt-get install -y ldid
+            fi
+          fi
+          which ldid
+
+      - name: Build TIPA
+        run: |
+          set -o pipefail
+          export PATH="$THEOS/bin:$PATH"
+          make clean package THEOS="$THEOS" FINALPACKAGE=1 FOR_RELEASE=1 2>&1 | tee build.log
+          ls -la packages/
+
+      - name: Publish Release
+        if: always()
+        run: |
+          TAG="lemonade-hwbp"
+          FILES=""
+          for f in packages/*.tipa build.log; do
+            if [ -f "$f" ]; then FILES="$FILES $f"; fi
+          done
+          if [ -n "$FILES" ]; then
+            gh release upload "$TAG" $FILES --clobber --repo "$GITHUB_REPOSITORY" 2>/dev/null || \
+            gh release create "$TAG" $FILES --title "Lemonade HWBP Aim Vector" --notes "Built on ubuntu-latest (${GITHUB_SHA::7})" --repo "$GITHUB_REPOSITORY"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
