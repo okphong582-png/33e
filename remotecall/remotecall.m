@@ -1210,7 +1210,7 @@ static uint64_t rc_session_call_core(rc_session *s, uint64_t fn,
     NSLog(@"[rc] call: fn=%#llx ret=%#llx pc=%#llx%s", pc, ret,
           exc2.threadState.__pc, clean ? "" : " (unexpected fault)");
     s->callsSinceCheckin++;
-    if (clean && (s->callsSinceCheckin >= 6 || (CFAbsoluteTimeGetCurrent() - s->lastCheckinSec) >= 15.0)) {
+    if (clean && (s->callsSinceCheckin >= 18 || (CFAbsoluteTimeGetCurrent() - s->lastCheckinSec) >= 35.0)) {
         NSLog(@"[rc] auto-checkin after %d calls (%.1fs)", s->callsSinceCheckin, CFAbsoluteTimeGetCurrent() - s->lastCheckinSec);
         rc_session_stop(s, 8000);
         usleep(250000);
@@ -1455,29 +1455,31 @@ int rc_run(void (^progress)(NSInteger stage))
     uint64_t wins = app ? rc_msg(&s, app, "windows", 0, 0, 0, 0, 0) : 0;
     if (s.dead || !wins) goto out;
 
-    // ---- phase 0: remove overlay windows left behind by earlier runs ----
+    // ---- phase 0: remove overlay windows left behind by earlier runs (skip when <= 3 windows for fast startup) ----
     {
-        uint64_t statusBarCls = rc_nsclass("UIStatusBarWindow");
         uint64_t winCount = rc_msg(&s, wins, "count", 0, 0, 0, 0, 0);
         NSLog(@"[rc] cleanup: springboard windows=%llu", winCount);
-        for (uint64_t i = 0; i < winCount && i < 8; i++) {
-            if (s.dead) goto out;
-            uint64_t w = rc_msg(&s, wins, "objectAtIndex:", 1, i, 0, 0, 0);
-            if (!w || s.dead) continue;
-            if (statusBarCls &&
-                rc_msg(&s, w, "isKindOfClass:", 1, statusBarCls, 0, 0, 0))
-                continue;
-            uint64_t tag = rc_msg(&s, w, "tag", 0, 0, 0, 0, 0);
-            if (tag != 0x48480001ULL) {
-                uint64_t lvl = rc_msg(&s, w, "windowLevel", 0, 0, 0, 0, 0);
-                if (lvl < 1000) continue;
+        if (winCount > 3 && g_rcSurfaceID == 0) {
+            uint64_t statusBarCls = rc_nsclass("UIStatusBarWindow");
+            for (uint64_t i = 0; i < winCount && i < 8; i++) {
+                if (s.dead) goto out;
+                uint64_t w = rc_msg(&s, wins, "objectAtIndex:", 1, i, 0, 0, 0);
+                if (!w || s.dead) continue;
+                if (statusBarCls &&
+                    rc_msg(&s, w, "isKindOfClass:", 1, statusBarCls, 0, 0, 0))
+                    continue;
+                uint64_t tag = rc_msg(&s, w, "tag", 0, 0, 0, 0, 0);
+                if (tag != 0x48480001ULL) {
+                    uint64_t lvl = rc_msg(&s, w, "windowLevel", 0, 0, 0, 0, 0);
+                    if (lvl < 1000) continue;
+                }
+                rc_msg(&s, w, "setHidden:", 1, 1, 0, 0, 0);
+                rc_msg(&s, w, "setUserInteractionEnabled:", 1, 0, 0, 0, 0);
+                rc_msg(&s, w, "removeFromSuperview", 0, 0, 0, 0, 0);
+                NSLog(@"[rc] cleanup: removed stale overlay window tag=%llu", tag);
             }
-            rc_msg(&s, w, "setHidden:", 1, 1, 0, 0, 0);
-            rc_msg(&s, w, "setUserInteractionEnabled:", 1, 0, 0, 0, 0);
-            rc_msg(&s, w, "removeFromSuperview", 0, 0, 0, 0, 0);
-            NSLog(@"[rc] cleanup: removed stale overlay window tag=%llu", tag);
+            wins = rc_msg(&s, app, "windows", 0, 0, 0, 0, 0);
         }
-        wins = rc_msg(&s, app, "windows", 0, 0, 0, 0, 0);
     }
 
     uint64_t host = rc_msg(&s, wins, "firstObject", 0, 0, 0, 0, 0);
@@ -1493,7 +1495,7 @@ int rc_run(void (^progress)(NSInteger stage))
     rc_msg(&s, win, "setTag:", 1, 0x48480001ULL, 0, 0, 0);
     rc_msg(&s, win, "setOpaque:", 1, 0, 0, 0, 0);
     rc_msg(&s, win, "setUserInteractionEnabled:", 1, 0, 0, 0, 0);
-    {
+    if (g_rcSurfaceID == 0) {
         uint64_t colorCls = rc_nsclass("UIColor");
         uint64_t clearColor = colorCls ?
             rc_msg(&s, colorCls, "clearColor", 0, 0, 0, 0, 0) : 0;
@@ -1501,10 +1503,6 @@ int rc_run(void (^progress)(NSInteger stage))
             rc_msg(&s, win, "setBackgroundColor:", 1, clearColor, 0, 0, 0);
     }
     if (s.dead) goto out;
-    NSLog(@"[rc] demo: phase 1 done, restoring for run-loop checkin");
-    rc_session_stop(&s, 8000);
-    usleep(RC_PHASE_PAUSE_US);
-    if (!rc_session_resume(&s)) goto out;
     if (progress) progress(2);
 
     // ---- phase 2: attach IOSurface if provided, else image view fallback ----

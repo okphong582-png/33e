@@ -11,7 +11,7 @@ static NSDictionary *gLastGameInfo = nil;
 // Candidates tried in order. The first one present in allproc wins.
 static NSArray<NSString *> *HHGameNames(void)
 {
-    return @[@"GarenaFreeFire", @"FreeFireVN", @"FreeFireMAX", @"FreeFire",
+    return @[@"FreeFire", @"FreeFireVN", @"GarenaFreeFire", @"FreeFireMAX",
              @"FreeFireMax", @"freefireth"];
 }
 

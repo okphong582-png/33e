@@ -491,20 +491,53 @@ static void resolveIl2CppClassesByName(NSDictionary *proc)
     if (!rdRemoteU64(gameInfo, facadeStatics + 0x8, &matchGame) || matchGame < 0x1000) return YES;
     if (!rdRemoteU64(gameInfo, matchGame + 0x90, &matchObj) || matchObj < 0x1000) return YES;
     rdRemoteU64(gameInfo, matchObj + 0xD8, &localPlayer);
-    if (!rdRemoteU64(gameInfo, matchObj + 0x158, &playerList) || playerList < 0x1000) return YES;
-
-    uint64_t itemsArr = 0;
+    uint64_t candPtrs[64] = {0};
+    int cap = 0;
     uint32_t listSize = 0;
-    if (!rdRemoteU64(gameInfo, playerList + 0x10, &itemsArr) || itemsArr < 0x1000) return YES;
-    NSData *szData = hhReadVA(gameInfo, playerList + 0x18, 4);
-    if (szData.length < 4) return YES;
-    memcpy(&listSize, szData.bytes, 4);
-    if (listSize == 0 || listSize > 256) return YES;
+    if (rdRemoteU64(gameInfo, matchObj + 0x158, &playerList) && playerList >= 0x1000) {
+        uint64_t itemsArr = 0;
+        NSData *szData = hhReadVA(gameInfo, playerList + 0x18, 4);
+        if (szData.length == 4) memcpy(&listSize, szData.bytes, 4);
+        if (listSize > 0 && listSize <= 256 &&
+            rdRemoteU64(gameInfo, playerList + 0x10, &itemsArr) && itemsArr >= 0x1000) {
+            int n = MIN((int)listSize, MIN(maxPlayers, 64));
+            NSData *ptrsData = hhReadVA(gameInfo, itemsArr + 0x20, (size_t)n * 8);
+            if (ptrsData.length >= 8) {
+                int avail = (int)(ptrsData.length / 8);
+                memcpy(candPtrs, ptrsData.bytes, (size_t)MIN(n, avail) * 8);
+                cap = MIN(n, avail);
+            }
+        }
+    }
+    // Fallback to Dictionary<byte, Player> @ 0x148 (FFVN 1.135.1 primary container)
+    if (cap == 0) {
+        uint64_t dict = 0, entries = 0;
+        int32_t dcnt = 0;
+        if (rdRemoteU64(gameInfo, matchObj + 0x148, &dict) && dict >= 0x1000) {
+            NSData *cd = hhReadVA(gameInfo, dict + 0x20, 4);
+            if (cd.length == 4) memcpy(&dcnt, cd.bytes, 4);
+            if (dcnt > 0 && dcnt <= 256 &&
+                rdRemoteU64(gameInfo, dict + 0x18, &entries) && entries >= 0x1000) {
+                int n = MIN((int)dcnt, 128);
+                NSData *entData = hhReadVA(gameInfo, entries + 0x20, (size_t)n * 0x18);
+                int entAvail = (int)(entData.length / 0x18);
+                const uint8_t *eb = (const uint8_t *)entData.bytes;
+                for (int i = 0; i < entAvail && cap < MIN(maxPlayers, 64); i++) {
+                    int32_t hcode = -1;
+                    uint64_t pval = 0;
+                    memcpy(&hcode, eb + i * 0x18, 4);
+                    if (hcode < 0) continue;
+                    memcpy(&pval, eb + i * 0x18 + 0x10, 8);
+                    if (pval >= 0x1000 && pval < 0x0000800000000000ULL) {
+                        candPtrs[cap++] = pval;
+                    }
+                }
+            }
+        }
+    }
+    if (cap == 0) return YES;
 
-    int cap = MIN((int)listSize, MIN(maxPlayers, 64));
-    NSData *ptrsData = hhReadVA(gameInfo, itemsArr + 0x20, (size_t)cap * 8);
-    if (ptrsData.length < 8) return YES;
-    const uint64_t *ptrs = (const uint64_t *)ptrsData.bytes;
+    const uint64_t *ptrs = candPtrs;
     int validOut = 0;
     int32_t botOff = (gOffPlayerIsBot > 0) ? gOffPlayerIsBot : 0x518;
 
