@@ -48,7 +48,7 @@ jobs:
           set -o pipefail
           cd "$GITHUB_WORKSPACE"
           rm -rf XPF/external/ChOma/include/choma
-          ln -s ../../src XPF/external/ChOma/include/choma
+          ln -s ../src XPF/external/ChOma/include/choma
           make -f Makefile.app clean || true
           make -f Makefile.app -j$(nproc) package FINALPACKAGE=1 2>&1 | tail -120
           echo "=== packages ==="
