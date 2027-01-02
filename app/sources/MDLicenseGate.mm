@@ -90,50 +90,6 @@ static BOOL gMDLicenseAuthorized = YES;
     return [[MDLicenseLockViewController alloc] init];
 }
 
-static NSString *MDLicenseMessageForStatus(TserverStatusCode code) {
-    switch (code) {
-        case TserverStatusCodeValid:
-        case TserverStatusCodeOfflineGraceValid:
-            return @"Ban quyen hop le.";
-        case TserverStatusCodeNeedKey:
-            return @"Chua nhap key. Hay nhap key de tiep tuc.";
-        case TserverStatusCodeNeedUUID:
-            return @"Can thiet bi da duyet profile truoc khi kich hoat key.";
-        case TserverStatusCodeInvalidKey:
-            return @"Key khong hop le.";
-        case TserverStatusCodeExpired:
-        case TserverStatusCodeOfflineGraceExpired:
-        case TserverStatusCodeProfileExpired:
-            return @"Key da het han.";
-        case TserverStatusCodeRevoked:
-            return @"Key da bi thu hoi.";
-        case TserverStatusCodeDeviceBlocked:
-            return @"Thiet bi dang bi chan.";
-        case TserverStatusCodeDeviceMismatch:
-            return @"Key da kich hoat tren thiet bi khac.";
-        case TserverStatusCodeUpdateRequired:
-            return @"Can cap nhat phien ban moi nhat.";
-        case TserverStatusCodeRateLimited:
-            return @"Qua nhieu yeu cau. Thu lai sau.";
-        case TserverStatusCodeNetworkError:
-            return @"Khong ket noi duoc mayy chu.";
-        case TserverStatusCodeServerError:
-            return @"Loi mayy chu. Thu lai sau.";
-        case TserverStatusCodeMaintenance:
-        case TserverStatusCodeAppDisabled:
-        case TserverStatusCodeStoreDisabled:
-        case TserverStatusCodePackageDisabled:
-        case TserverStatusCodePackageMaintenance:
-            return @"Dich vu dang bao tri. Vui long thu lai sau.";
-        case TserverStatusCodeAuthorizationLeaseInvalid:
-        case TserverStatusCodeBadResponseSignature:
-        case TserverStatusCodeUnsafeEnvironment:
-            return @"Khong xac thuc duoc phien ban. Vui long mo lai ung dung.";
-        default:
-            return @"Khong kiem tra duoc ban quyen. Vui long thu lai.";
-    }
-}
-
 + (void)startWithAuthorized:(dispatch_block_t)onAuthorized
                    terminal:(void (^)(NSString *message))onTerminal {
     (void)onTerminal;
