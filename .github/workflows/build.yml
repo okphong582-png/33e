@@ -10,52 +10,40 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Theos (with vendor submodules)
-        uses: actions/checkout@v4
-        with:
-          repository: theos/theos
-          path: theos
-          submodules: recursive
+      - name: Setup Theos & Toolchain
+        uses: Randomblock1/theos-action@v1
 
-      - name: Install iOS SDK
+      - name: Install iPhoneOS18.6.sdk (sparse, fast)
         run: |
-          export THEOS="$GITHUB_WORKSPACE/theos"
-          mkdir -p "$THEOS/sdks"
-          # Tonwalter888/iOS-SDKs has SDKs as real files (no submodules) — works with plain clone
-          git clone --depth 1 https://github.com/Tonwalter888/iOS-SDKs.git /tmp/sdks
-          ls /tmp/sdks/
-          cp -R /tmp/sdks/iPhoneOS18.6.sdk "$THEOS/sdks/"
-          ls "$THEOS/sdks/"
-          echo "THEOS=$THEOS" >> $GITHUB_ENV
-
-      - name: Install ldid
-        run: brew install ldid
+          if [ ! -d "$THEOS/sdks/iPhoneOS18.6.sdk" ]; then
+            git clone --depth 1 --filter=blob:none --sparse https://github.com/Tonwalter888/iOS-SDKs.git /tmp/sdks
+            git -C /tmp/sdks sparse-checkout set iPhoneOS18.6.sdk
+            mkdir -p "$THEOS/sdks"
+            cp -R /tmp/sdks/iPhoneOS18.6.sdk "$THEOS/sdks/"
+            rm -rf /tmp/sdks
+          fi
+          ls -d "$THEOS/sdks/"*
 
       - name: Download libAPIClient.a (built on macOS by serverhihi)
         run: |
-          # The vendored archive is not committed: an archive produced by the
-          # Linux/Theos toolchain links with "incompatible arm64e ABI" on
-          # Apple's linker and crashes the app in a dyld initializer with a
-          # pointer-authentication fault. sdk-latest is produced on macos-14.
           mkdir -p vendor/APIClient
           curl -fsSL -o vendor/APIClient/libAPIClient.a \
             https://github.com/Tranduc1124/serverhihi/releases/download/sdk-latest/libAPIClient.a
           ls -la vendor/APIClient/libAPIClient.a
-          shasum -a 256 vendor/APIClient/libAPIClient.a
 
       - name: Build
         run: |
+          set -o pipefail
           cd "$GITHUB_WORKSPACE"
           make -f Makefile.app clean || true
-          make -f Makefile.app package FINALPACKAGE=1 2>&1 | tail -80
+          make -f Makefile.app -j$(nproc) package FINALPACKAGE=1 2>&1 | tail -120
           echo "=== packages ==="
           ls -la packages/ || true
-          echo "=== find ipa ==="
-          find . -name "*.ipa" -o -name "*.tipa" 2>/dev/null | head -10
+          find . -maxdepth 2 \( -name "*.ipa" -o -name "*.tipa" \) 2>/dev/null | head -10
 
       - name: Upload IPA (direct .ipa file, no zip)
         if: success()
