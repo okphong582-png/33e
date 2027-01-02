@@ -82,7 +82,11 @@ void ClearProBoxScreenForPawn(uint64_t pawn);
 // sits above it. Redeclaring the one property here is what lets the file-scope
 // helpers reach it without moving the extension.
 @interface ESP_View (TickAccess)
+#if defined(OS_OBJECT_USE_OBJC) && OS_OBJECT_USE_OBJC
 @property (nonatomic, strong) dispatch_source_t frameTimer;
+#else
+@property (nonatomic, assign) dispatch_source_t frameTimer;
+#endif
 @end
 
 static float ESPTickHzFromPrefs(void) {
@@ -3560,7 +3564,11 @@ void ESPSyncFromPrefs(void) {
 
 @interface ESP_View ()
 @property (nonatomic, strong) CADisplayLink *displayLink;
+#if defined(OS_OBJECT_USE_OBJC) && OS_OBJECT_USE_OBJC
 @property (nonatomic, strong) dispatch_source_t frameTimer;
+#else
+@property (nonatomic, assign) dispatch_source_t frameTimer;
+#endif
 
 // Implementation lives in the @implementation below. Declared here because
 // DirectOverlay.mm calls it across translation units.
