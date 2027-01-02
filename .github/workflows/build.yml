@@ -17,7 +17,15 @@ jobs:
       - name: Setup Theos & Toolchain
         uses: Randomblock1/theos-action@v1
 
+      - name: Cache iPhoneOS18.6.sdk
+        id: cache-sdk
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.THEOS }}/sdks/iPhoneOS18.6.sdk
+          key: ios-sdk-18.6-v1
+
       - name: Install iPhoneOS18.6.sdk (sparse, fast)
+        if: steps.cache-sdk.outputs.cache-hit != 'true'
         run: |
           if [ ! -d "$THEOS/sdks/iPhoneOS18.6.sdk" ]; then
             git clone --depth 1 --filter=blob:none --sparse https://github.com/Tonwalter888/iOS-SDKs.git /tmp/sdks
