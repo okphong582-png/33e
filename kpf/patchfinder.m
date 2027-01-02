@@ -30,7 +30,7 @@ bool is_kernelcache_valid(NSString* kc) {
     return false;
 }
 
-int grab_kernelcache(void)
+static int grab_kernelcache(void)
 {
     NSString *kc_path = [NSString stringWithFormat:@"/private/preboot/%s%@", get_bootManifestHash(), @"/System/Library/Caches/com.apple.kernelcaches/kernelcache"];
     NSString *kc_copysrc_path = @"/private/preboot/Cryptexes/OS/System/Library/CoreServices/RestoreVersion.plist";  // will temporary replaced with kernelcache data by modifying vnode->v_data
