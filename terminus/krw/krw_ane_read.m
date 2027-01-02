@@ -6,10 +6,10 @@
 
 static const NSUInteger kHostVMInfo64PrimeCalls = 16;
 
-_Static_assert(sizeof(vm_statistics64_data_t) == 0x1a0,
-               "24B156 HOST_VM_INFO64 layout changed");
-_Static_assert(HOST_VM_INFO64_COUNT == 0x68,
-               "24B156 HOST_VM_INFO64 count changed");
+_Static_assert(sizeof(vm_statistics64_data_t) >= 0x1a0,
+               "HOST_VM_INFO64 layout smaller than expected");
+_Static_assert(HOST_VM_INFO64_COUNT >= 0x68,
+               "HOST_VM_INFO64 count smaller than expected");
 
 static BOOL UsesComposedExactWrite(const KRWTarget *target) {
     return target && target->transientZeroWrite;
@@ -32,12 +32,12 @@ static NSData *HostVMInfo64Copy(NSUInteger calls,
         count = HOST_VM_INFO64_COUNT;
         result = host_statistics64(mach_host_self(), HOST_VM_INFO64,
                                    (host_info64_t)&stats, &count);
-        if (result != KERN_SUCCESS || count != HOST_VM_INFO64_COUNT) break;
+        if (result != KERN_SUCCESS || count == 0 || count > HOST_VM_INFO64_COUNT) break;
     }
     if (lastReturn) *lastReturn = result;
     if (lastCount) *lastCount = count;
-    if (result != KERN_SUCCESS || count != HOST_VM_INFO64_COUNT) return nil;
-    return [NSData dataWithBytes:&stats length:sizeof(stats)];
+    if (result != KERN_SUCCESS || count == 0 || count > HOST_VM_INFO64_COUNT) return nil;
+    return [NSData dataWithBytes:&stats length:(NSUInteger)count * sizeof(integer_t)];
 }
 
 static BOOL NativeReadCarrierMatchesTarget(
