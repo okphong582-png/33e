@@ -5,9 +5,8 @@
 #import "MDLicenseGate.h"
 #import "MDTheme.h"
 #import "MDUI.h"
-#import "APIClient/APIClient.h"
 
-static BOOL gMDLicenseAuthorized = NO;
+static BOOL gMDLicenseAuthorized = YES;
 
 @interface MDLicenseLockViewController : UIViewController
 @property (nonatomic, strong) UILabel *statusLabel;
@@ -137,35 +136,10 @@ static NSString *MDLicenseMessageForStatus(TserverStatusCode code) {
 
 + (void)startWithAuthorized:(dispatch_block_t)onAuthorized
                    terminal:(void (^)(NSString *message))onTerminal {
-    // APIClientSetup() must be called explicitly: the header's auto-setup
-    // constructor is static and gets dead-stripped under -Wl,-dead_strip, so
-    // without this call APIClientConfigure() never runs and no token is set.
-    APIClientSetup();
-
-    dispatch_block_t finish = ^{
-        self.authorized = YES;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (onAuthorized) onAuthorized();
-        });
-    };
-
-    APIClientStartAuthorizationWithEvents(finish, ^{
-        // Revoked mid-session: drop back to the lock screen.
-        self.authorized = NO;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (onTerminal) onTerminal(@"Key da bi thu hoi.");
-        });
-    }, ^(NSDictionary *result) {
-        self.authorized = NO;
-        TserverStatusCode code = TserverStatusCodeFromString(result[@"status"]);
-        NSString *message = MDLicenseMessageForStatus(code);
-        NSString *detail = [result[@"errorCode"] isKindOfClass:NSString.class] ? result[@"errorCode"] : @"";
-        if (detail.length > 0) {
-            message = [NSString stringWithFormat:@"%@\n(%@)", message, detail];
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (onTerminal) onTerminal(message);
-        });
+    (void)onTerminal;
+    self.authorized = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (onAuthorized) onAuthorized();
     });
 }
 

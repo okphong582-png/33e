@@ -36,26 +36,6 @@ jobs:
           fi
           ls -d "$THEOS/sdks/"*
 
-      - name: Download libAPIClient.a (built on macOS by serverhihi)
-        run: |
-          mkdir -p vendor/APIClient
-          curl -fsSL -o vendor/APIClient/libAPIClient.a \
-            https://github.com/Tranduc1124/serverhihi/releases/download/sdk-latest/libAPIClient.a
-          ls -la vendor/APIClient/libAPIClient.a
-          python3 - << 'PY'
-          import re
-          data = open("vendor/APIClient/libAPIClient.a", "rb").read()
-          sels = sorted(set(m.decode() for m in re.findall(rb'_objc_msgSend\$([A-Za-z0-9_:]+)', data)))
-          print(f"Generating {len(sels)} objc_msgSend$ stubs for Linux ld64...")
-          out = []
-          for i, sel in enumerate(sels):
-              esc = sel.replace("\\", "\\\\").replace('"', '\\"')
-              out.append(f'.section __TEXT,__objc_methname,cstring_literals\nL_meth_{i}:\n\t.asciz "{esc}"\n')
-              out.append(f'.section __DATA,__objc_selrefs,literal_pointers\n.p2align 3\nL_sel_{i}:\n\t.quad L_meth_{i}\n')
-              out.append(f'.section __TEXT,__text,regular,pure_instructions\n.globl _objc_msgSend${sel}\n.p2align 2\n_objc_msgSend${sel}:\n\tadrp x1, L_sel_{i}@PAGE\n\tldr  x1, [x1, L_sel_{i}@PAGEOFF]\n\tb    _objc_msgSend\n')
-          open("objc_stubs_gen.s", "w").write("\n".join(out))
-          PY
-
       - name: Build
         run: |
           set -o pipefail
