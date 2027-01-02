@@ -1,6 +1,6 @@
 export THEOS ?= /home/tduck/theos
 
-ARCHS := arm64 arm64e
+ARCHS := arm64
 TARGET := iphone:clang:18.6:15.0
 DEBUG = 0
 FINALPACKAGE = 1
