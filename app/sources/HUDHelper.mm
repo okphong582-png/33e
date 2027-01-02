@@ -15,6 +15,7 @@
 #import "DirectOverlay.h"
 #import "SpringBoardOverlay.h"
 #import "../esp/menu.h"
+#import "../../kexploit/kexploit_opa334.h"
 
 extern "C" char **environ;
 
@@ -70,6 +71,7 @@ void RequestExitHUD(void)
 {
     const char *path = [ROOT_PATH_NS(PID_PATH) UTF8String];
     if (path) unlink(path);
+    krw_sockets_restore();
     exit(0);
 }
 

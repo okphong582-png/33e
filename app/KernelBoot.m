@@ -138,6 +138,12 @@ static void kernelBootStartEx(BOOL kernelOnly) {
             return;
         }
         L(@"OK Kernel memory r/w acquired.");
+        {
+            static dispatch_once_t s_atexitOnce;
+            dispatch_once(&s_atexitOnce, ^{
+                atexit(krw_sockets_restore);
+            });
+        }
 
         uint64_t self_proc = proc_self();
 

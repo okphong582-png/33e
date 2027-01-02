@@ -1693,7 +1693,7 @@ int boxMode = 0;
 bool isName = YES; bool isDis = YES; bool isLine = YES;
 bool isEspBot = NO; bool isWeapon = NO; bool isCount = YES; 
 bool isAlert360 = NO; 
-bool isAlertNum = NO; 
+bool isAlertNum = YES; 
 bool Norecoil = NO;
 bool isSpeed = NO;           // PlayerAttributes.RunSpeedUpScale boost
 float speedvalue = 1.0f;     // Brutal run scale when Norecoil ON (pref BrutalSpeed)
@@ -3396,7 +3396,7 @@ void ESPSyncFromPrefs(void) {
     isWeapon   = ESPPrefsBool(@"Weapon", NO);
     isCount    = ESPPrefsBool(@"Count", YES);
     isAlert360 = ESPPrefsBool(@"Alert360", NO);
-    isAlertNum = ESPPrefsBool(@"AlertNum", NO);
+    isAlertNum = ESPPrefsBool(@"AlertNum", YES);
 
     isEspCheckVisible = ESPPrefsBool(@"EspCheckVisible", NO);
     // AimOnBot = YES means aimbot/assist/silent can target bots.
@@ -4320,7 +4320,7 @@ static inline uint64_t ESPPhaseNowUS(void) {
         // circle for a mode that does not use one. The app's ESP/AIM screen
         // already turns the ring off when Aim Type is switched to Assist, so this
         // is the same rule enforced on the engine side where it cannot be skipped.
-        const BOOL fovBoundsAim = isShowFovCircle && isAimbot && aimSphereMode == 0;
+        const BOOL fovBoundsAim = isShowFovCircle && (!isAimbot || aimSphereMode == 0);
         BOOL hasFov = RenderFOVCirclePath(fovPath, viewWidth, viewHeight,
                                           fovBoundsAim, fovSize);
         self.fovLayer.path = hasFov ? fovPath : nil;

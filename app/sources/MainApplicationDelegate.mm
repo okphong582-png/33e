@@ -11,6 +11,7 @@
 #import "HUDHelper.h"
 #import "SpringBoardOverlay.h"
 #import "../KernelBoot.h"
+#import "../../kexploit/kexploit_opa334.h"
 
 // The custom accent picker is gone, but an install that used it has
 // AppAccentMode=1 and an RGB triple on disk. The app's own MDTheme ignores
@@ -152,13 +153,12 @@ static void MDResetAccentPrefs(void) {
 }
 
 - (void)applicationWillTerminate:(UIApplication *)application {
-    // Do NOT restore krw sockets — the exploit bumps so_usecount to
-    // astronomically high values so sodealloc never fires. Restoring
-    // (hacking usecount back) triggers sodealloc on the corrupted
-    // socket → kernel panic → device respring. The leak IS the fix.
-    //
+    (void)application;
     // Hide SB overlay so a killed app does not leave a ghost DrawView.
     SBoardStopOverlay();
+    // Terminus socket carrier MUST restore kernel queue words before exit,
+    // otherwise closing the socket triggers a kernel physical aperture panic.
+    krw_sockets_restore();
 }
 
 @end
